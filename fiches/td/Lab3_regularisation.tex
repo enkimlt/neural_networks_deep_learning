@@ -179,7 +179,7 @@ Modèle 13--64--64--1 : $(13+1)\times64=896$ ; $(64+1)\times64=4\,160$ ; $64+1=6
         \code{np.mean} et \code{np.std}.
 \end{itemize}
 % À VÉRIFIER : énoncé p. 5, Q4 : « 100 epochs (batch_size=1) » ; p. 6, Q10 : « with batch_size=16 ». Vérifié sur le texte du PDF.
-\emph{Remarque sur l'énoncé.} \code{batch\_size=1} (Q4) est le SGD pur du cours : exécution longue, courbes bruitées. Q10
+\emph{Remarque sur l'énoncé.} \code{batch\_size=1} (Q4) : gradient estimé sur un seul exemple (mise à jour RMSprop) : exécution longue, courbes bruitées. Q10
 passe ensuite à \code{batch\_size=16} (exercice 11).
 
 \rep $404\ //\ 4=101$ exemples par fold de validation, 303 pour l'entraînement ; 4 modèles. Avec \code{batch\_size=1} : 303

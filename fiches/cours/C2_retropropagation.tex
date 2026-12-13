@@ -256,8 +256,7 @@ $\delta_j\lay{L}=\sum_k\dpart{\Lc}{\yhat_k}\dpart{\yhat_k}{z_j}
   $w_{i\to j}\leftarrow w_{i\to j}-\eta\,\delta_j\,a_i$ pour chaque flèche.
 \end{enumerate}
 Sur un mini-batch : étapes 1 à 5 pour chaque exemple, moyenne des gradients, puis une seule mise à jour.
-\textbf{Coût} (standard) : un passage avant $+$ un passage arrière, soit un produit matrice--vecteur par couche dans
-chaque sens, quel que soit le nombre de paramètres.
+\textbf{Coût} (standard) : \emph{un} passage avant $+$ \emph{un} passage arrière, chacun proportionnel au nombre de poids.
 \end{methode}
 
 \section*{7. Exemple chiffré complet}
@@ -339,8 +338,8 @@ $\sum_k\delta_k\lay{1}w_{1k}\lay{1}=\delta_1\lay{1}w_1+\delta_2\lay{1}w_2=(-0{,}
 Par \eqref{C2:bp2}, $\delta\lay{\ell}$ est un \textbf{produit de $L-\ell$ facteurs} « poids $\times\ \sigma'$ » ;
 avec un neurone par couche, $\delta\lay{1}=\delta\lay{L}\prod_{m=1}^{L-1}w\lay{m+1}\sigma'\big(z\lay{m}\big)$.
 \begin{itemize}
-  \item \emph{Vanishing gradient} (gradient évanescent). Sigmoid : $\sigma'\le\frac14$, donc avec des poids de module
-  $\le1$, $|\delta\lay{1}|\le4^{-(L-1)}|\delta\lay{L}|$ (facteur $\le\frac1{1024}$ pour $L=6$). Neurone saturé ($|z|$ grand) :
+  \item \emph{Vanishing gradient} (gradient évanescent). Sigmoid : $\sigma'\le\frac14$, donc, avec un neurone par couche et des poids
+  de module $\le1$, $|\delta\lay{1}|\le4^{-(L-1)}|\delta\lay{L}|$ (facteur $\le\frac1{1024}$ pour $L=6$). Neurone saturé ($|z|$ grand) :
   encore pire, $\sigma'(5)\approx0{,}0066$, $\tanh'(3)\approx0{,}0099$. Les premières couches n'apprennent presque plus.
   La ReLU a $\sigma'=1$ sur les neurones actifs, sans atténuation (annale 2025--2026, QCM 4).
   \item \emph{Exploding gradient} (gradient explosif). Facteurs de module $>1$ (grands poids) : le produit croît
@@ -348,12 +347,12 @@ avec un neurone par couche, $\delta\lay{1}=\delta\lay{L}\prod_{m=1}^{L-1}w\lay{m
 \end{itemize}
 \end{horscours}
 
-\begin{remarque}[neurone ReLU « mort » ; annale 2025--2026, ex.~3]\label{C2:relu-mort}
-Si un neurone ReLU a $z_j\le0$, alors $a_j=0$ et $\sigma'(z_j)=0$, donc $\delta_j=0$ quoi qu'il arrive de la couche suivante :
+\begin{remarque}[neurone ReLU éteint ou « mort » ; annale 2025--2026, ex.~3]\label{C2:relu-mort}
+Si, pour l'exemple traité, un neurone ReLU a $z_j\le0$, alors $a_j=0$ et $\sigma'(z_j)=0$, donc $\delta_j=0$ quoi qu'il arrive de la couche suivante :
 ses poids entrants ont un gradient nul ($\delta_j\,a_i=0$) et il ne transmet rien vers l'arrière.
 Si c'est \textbf{le neurone de sortie}, tous les deltas du réseau sont nuls : aucun poids n'est mis à jour alors que la
 perte n'est pas nulle. C'est exactement ce qui se produit dans l'annale 2025--2026 (sortie ReLU) : tout dépend du signe
-de $z\lay{3}$.
+de $z\lay{3}$. Le neurone n'est « mort » (\emph{dying ReLU}, \renvoi{C1.12}{C1:vanishing}) que si $z_j\le0$ pour \emph{tous} les exemples.
 \end{remarque}
 
 \begin{piege}

@@ -240,11 +240,11 @@ Usage typique & interprétabilité, sparsité & stabilité, généralisation\\
 \bottomrule
 \end{tabular}
 \end{center}
-Pourquoi : la poussée L1 vers zéro a une intensité \textbf{constante} $\eta\lambda$, même pour un poids minuscule, qui
+Pourquoi (standard) : la poussée L1 vers zéro est \textbf{constante} ($\eta\lambda$), même pour un petit poids, qui
 finit donc à zéro ; la poussée L2, $\eta\lambda\theta_j$, est \textbf{proportionnelle} au poids et s'éteint près de zéro :
 les poids deviennent petits sans s'annuler (figure p.~26 : lignes de niveau en losange pour L1, en cercle pour L2).\\
-Keras (Lab~3, Q10 et Q13) : \code{kernel\_regularizer=regularizers.l2(0.001)} pénalise les poids d'une couche, pas ses
-biais ; de même \code{l1(0.001)} et \code{l1\_l2(l1=0.001, l2=0.001)}.
+Keras (Lab~3, Q10, Q13) : \code{kernel\_regularizer=regularizers.l2(c)} ajoute $c\sum w^2$ sur les poids d'une couche
+(pas ses biais), donc $c=\lambda/2$ ; \code{l1(c)} ajoute $c\sum|w|$ ; \code{l1\_l2} combine les deux.
 \end{proposition}
 
 \begin{definition}[contrainte max-norm, p.~27]\label{C3:max-norm}

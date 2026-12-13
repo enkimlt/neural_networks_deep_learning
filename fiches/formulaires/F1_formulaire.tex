@@ -172,7 +172,7 @@ Dans la carte sigmoid, l'encadré softmax et ce tableau, $\sigma$ est la sigmoid
 \end{tcbraster}
 \voir{activations \renvoi{C1.7}{C1:activations} ; dérivées \renvoi{C1.8}{C1:derivees} et \renvoi{C2.8}{C2:derivees} ;
 softmax \renvoi{C1.9}{C1:softmax} ; réseau affine \renvoi{C1.10}{C1:affine} ; saturation, \emph{dying ReLU}
-\renvoi{C1.12}{C1:vanishing}, \renvoi{C2.12}{C2:vanishing}, \renvoi{C2.13}{C2:relu-mort}.}
+\renvoi{C1.12}{C1:vanishing}, \renvoi{C2.12}{C2:vanishing} ; ReLU éteinte sur un exemple \renvoi{C2.13}{C2:relu-mort}.}
 \end{bloc}
 
 \clearpage
@@ -268,7 +268,7 @@ Annales : $a=X$ ; $\sigma=g$ ; $\delta=\Delta$ ; $b=w_0$ («~intercept~»). «~N
 \end{tcbraster}
 \voir{forward \renvoi{C2.3}{C2:forward} ; annales \renvoi{C2.4}{C2:notations} ; delta \renvoi{C2.5}{C2:delta} ; quatre
 équations \renvoi{C2.6}{C2:bp} ; forme scalaire \renvoi{C2.7}{C2:scalaire} ; dérivées \renvoi{C2.8}{C2:derivees} ; deltas de
-sortie \renvoi{C2.9}{C2:sortie}, \renvoi{C2.10}{C2:softmax} ; exemple \renvoi{C2.11}{C2:ex} ; ReLU mort
+sortie \renvoi{C2.9}{C2:sortie}, \renvoi{C2.10}{C2:softmax} ; exemple \renvoi{C2.11}{C2:ex} ; ReLU éteinte
 \renvoi{C2.13}{C2:relu-mort}.}
 \end{bloc}
 
@@ -342,7 +342,7 @@ Usage & sélection de variables & stabilité, généralisation\\
 \bottomrule
 \end{tabularx}\par}
 \vspace{2pt}
-Keras : \code{kernel\_regularizer=regularizers.l2(0.001)} (ou \code{l1}, \code{l1\_l2}), poids seulement.
+Keras : \code{kernel\_regularizer=regularizers.l2(c)} (ou \code{l1}, \code{l1\_l2}), poids seulement ; \code{l2(c)} ajoute $c\sum w^2$, soit $c=\lambda/2$.
 \end{petit}
 \end{col}\hfill
 \begin{col}{0.29}

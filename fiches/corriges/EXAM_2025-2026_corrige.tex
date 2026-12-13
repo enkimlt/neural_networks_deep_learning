@@ -303,7 +303,7 @@ $\Delta^{(3)}=0$ ; \quad $\Delta^{(2)}_1=\Delta^{(2)}_2=0$ ; \quad $\Delta^{(1)}
 \emph{Interprétation.} Le neurone de sortie ReLU reçoit une pré-activation négative : sa sortie et sa dérivée sont nulles. Aucun
 gradient ne remonte, tous les $\Delta$ sont nuls, donc tous les gradients $\partial L/\partial w=\Delta\cdot X$ le sont aussi :
 pour cet exemple la descente de gradient ne modifierait aucun poids, alors que la perte ($0{,}5$) n'est pas nulle. C'est le
-phénomène du neurone ReLU « mort » (\renvoi{C2.13}{C2:relu-mort}).
+cas du neurone ReLU éteint (\renvoi{C2.13}{C2:relu-mort}) ; s'il l'était pour tous les exemples, on parlerait de neurone ReLU « mort » (\emph{dying ReLU}).
 \end{exo}
 
 \end{document}

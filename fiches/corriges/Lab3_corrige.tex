@@ -346,8 +346,10 @@ Early stopping (7 epochs) & $0{,}2876$ & 4 & $0{,}8850$ & $0{,}3468$ & $0{,}2234
         seulement ; à l'epoch 20 c'est le plus mauvais. Un bon modèle reste bon quand on ne s'arrête pas à l'epoch idéale.
         \emph{Remarque sur l'énoncé} : ce classement désavantage aussi L2 et L1, dont la \code{val\_loss} contient la
         pénalité ; il faut lire l'accuracy et l'écart final.
-  \item \textbf{Capacité.} Réduire la taille, ou pénaliser les poids à architecture égale, retarde et atténue l'overfitting
-        (écart final $0{,}30$ pour L2, $0{,}04$ pour L1, contre $0{,}60$) ; il faut régler $\lambda$.
+  \item \textbf{Capacité.} Réduire la taille retarde et atténue l'overfitting (minimum à l'epoch 5 au lieu de 4, écart
+        final $0{,}41$ contre $0{,}60$). Pénaliser les poids à architecture égale l'atténue (écart final $0{,}30$ pour L2,
+        $0{,}04$ pour L1) ; l'epoch du minimum du modèle L2 ne se compare pas, sa \code{val\_loss} contenant la pénalité.
+        Il faut régler $\lambda$.
   \item \textbf{Dropout, augmentation, early stopping.} Le dropout garde de bonnes performances plus longtemps ; avec
         l'augmentation, on a la meilleure \code{val\_loss} des modèles de 16 unités ($0{,}2743$). L'early stopping récupère
         le meilleur modèle sans effort et se combine avec tout le reste. Aucune technique n'est la meilleure partout
@@ -424,7 +426,7 @@ maisons qui tombent dans le fold. Un seul découpage donnerait une estimation pe
 sert une fois à la validation et trois fois à l'entraînement : la moyenne est plus stable, l'écart-type mesure l'incertitude.
 % À VÉRIFIER : énoncé p. 5, Q4 : « 100 epochs (batch_size=1) » ; p. 6, Q10 : « with batch_size=16 ». Vérifié sur le texte du PDF.
 
-\emph{Remarque sur l'énoncé} : \code{batch\_size=1} est le SGD pur du cours ($|\Bc|=1$, \renvoi{C3.24}{C3:minibatch}), soit
+\emph{Remarque sur l'énoncé} : avec \code{batch\_size=1}, le gradient est estimé sur un seul exemple ($|\Bc|=1$, comme dans le « SGD pur » du cours, \renvoi{C3.24}{C3:minibatch}), mais la mise à jour reste celle de RMSprop ; cela fait
 303 mises à jour par epoch et $30\,300$ par fold : gradient très bruité, exécution longue. Surtout, la question 10 passe à
 \code{batch\_size=16} : le nombre d'epochs choisi ici ne se transpose pas (voir la question 10).
 
@@ -508,9 +510,10 @@ croisée ($2{,}392$).
 \begin{itemize}
   \item \textbf{La taille de batch a changé.} L'epoch 35 a été choisie avec \code{batch\_size=1} : 303 mises à jour par
         epoch, $35\times303=10\,605$ en tout. Avec \code{batch\_size=16}, le modèle final en fait $\lceil404/16\rceil=26$ par
-        epoch, soit $35\times26=910$ : environ 12 fois moins. Il est très probablement sous-entraîné ; en partie 3, avec un
-        batch de 16, le même optimiseur a d'ailleurs son minimum lissé à l'epoch 140. Un nombre d'epochs optimal n'a de
-        sens qu'à hyperparamètres égaux.
+        epoch, soit $35\times26=910$ : environ 12 fois moins. Il est un peu sous-entraîné : en partie 3, avec un batch de 16,
+        le même optimiseur a encore une MAE de validation de $2{,}46$ à l'epoch 35, contre $2{,}31$ à son minimum lissé
+        (epoch 140), et le modèle entraîné 140 epochs obtient $2{,}980$ sur le test. Cela n'explique donc qu'une petite
+        part de l'écart. Un nombre d'epochs optimal n'a de sens qu'à hyperparamètres égaux.
   \item Le jeu de test est petit (102 maisons) : sa MAE est elle-même une estimation bruitée. Et le score de validation
         retenu est un minimum choisi sur une courbe : il est un peu optimiste.
 \end{itemize}

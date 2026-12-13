@@ -106,6 +106,11 @@ et refait tous les calculs à partir des seuls énoncés avant de comparer : auc
 valeur a été rattachée par script à l'exécution du notebook et le code des listings a été exécuté ; les entraînements
 eux-mêmes n'ont pas été relancés.
 
+Les fiches de cours, les fiches méthode, le formulaire et les deux documents du Lab 3 ont aussi été relus sur le fond par un
+relecteur indépendant (formules, conventions Keras contrôlées par exécution, exemples chiffrés refaits par sondage, fidélité
+aux slides CH3) : aucune formule fausse ; les huit imprécisions relevées ont été corrigées. C1, C2 et C4 n'ont pu être
+comparées qu'au contenu standard, faute de slides pour ces chapitres.
+
 ```sh
 cd fiches/corriges && latexmk -pdf *.tex && latexmk -c
 ```
