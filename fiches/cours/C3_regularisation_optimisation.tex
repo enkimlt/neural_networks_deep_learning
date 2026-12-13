@@ -300,7 +300,7 @@ Exemple : $p=0{,}8$, $a=(1,\,2,\,3)$, $m=(1,\,0,\,1)$ donnent $a_{\mathrm{drop}}
 % slide 29 (image externe) : « set the output of each node to zero with probability P », P y est la probabilité de
 % DÉSACTIVER. Le Lab 3 utilise Dropout(0.5), valeur pour laquelle les deux conventions coïncident.
 \begin{alerte}[title={Attention aux notations : $p$ des slides, \code{rate} de Keras}]
-Slide p.~28 : $p$ est la probabilité de \textbf{garder} un neurone. Illustration p.~29 et Keras : la probabilité donnée
+Slide p.~28 : $p$ est la probabilité de \textbf{garder} un neurone. Illustration p.~29, slides CH1 p.~92 et Keras : la probabilité donnée
 est celle de \textbf{désactiver} ; dans \code{Dropout(rate)}, \code{rate} est la fraction des unités mises à zéro
 (documentation Keras), soit $\texttt{rate}=1-p$ : \code{Dropout(0.2)} correspond à $p=0{,}8$. Avec \code{Dropout(0.5)}
 (Lab~3), les deux lectures coïncident : toujours préciser la convention dans une réponse.

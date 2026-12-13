@@ -50,7 +50,7 @@ commence par \code{[1, 14, 22, 16, 43, ...]}, a 218 mots et le label 1 (positif)
 \expl Une critique est une \textbf{liste d'entiers de longueur variable} : chaque entier est le rang d'un mot par fréquence.
 Les mots hors des $10\,000$ plus fréquents deviennent l'indice 2 (\code{<UNK>}) ; 0 et 1 sont réservés. Les longueurs
 diffèrent : on ne peut pas donner ces listes à une couche \code{Dense}, qui attend une entrée de taille fixe
-(\renvoi{C1.3}{C1:dense}).
+(\renvoi{C1.9}{C1:dense}).
 
 \sect{2}{Vectorisation des données (multi-hot)}
 \question{2--3}{Écrire \code{vectorize\_sequences} ; vectoriser, convertir les labels, vérifier les formes.}
@@ -91,7 +91,7 @@ def build_imdb_model(units=16, reg=None, dropout=None):      # resservira : Q8, 
 original_model, smaller_model = build_imdb_model(16), build_imdb_model(4)   # puis .summary()
 \end{lstlisting}
 Une couche \code{Dense} a $(n_{\text{in}}+1)\,n_{\text{out}}$ paramètres et une sortie \code{(None, n\_out)}
-(\renvoi{C1.21}{C1:params}) :
+(\renvoi{C1.28}{C1:params}) :
 \begin{resultat}\small\centering
 \begin{tabular}{@{}lllll@{}}
 Modèle & 1\textsuperscript{re} couche cachée & 2\textsuperscript{e} couche cachée & Sortie & Total\\
@@ -103,7 +103,7 @@ bigger (Q8) & $(10\,000+1)\times512=5\,120\,512$ & $(512+1)\times512=262\,656$ &
 \end{resultat}
 \emph{original} a 4 fois plus de paramètres que \emph{smaller} : presque tout est dans la première couche ($99{,}8$~\% pour
 \emph{original}), à cause des $10\,000$ entrées. La sortie sigmoid, lue comme la probabilité d'une critique positive, va
-avec \code{binary\_crossentropy} (\renvoi{C1.15}{C1:sortie}).
+avec \code{binary\_crossentropy} (\renvoi{C1.19}{C1:sortie}).
 
 \question{6}{Entraîner les deux modèles : 20 epochs, batch de 512, validation sur \code{(x\_test, y\_test)}.}
 \begin{lstlisting}
@@ -114,7 +114,7 @@ def train(model, epochs=20, **kw):
 hist = {"original": train(original_model), "smaller": train(smaller_model)}
 \end{lstlisting}
 Une epoch fait $\lceil25\,000/512\rceil=49$ mises à jour (48 batchs de 512 et un de 424), soit 980 en 20 epochs
-(\renvoi{C1.19}{C1:epoch}).
+(\renvoi{C1.23}{C1:epoch}).
 % À VÉRIFIER : énoncé p. 2, Q6 : « using (x_test, y_test) as validation data ». Vérifié sur le texte du PDF.
 \begin{alerte}
 L'énoncé valide sur le jeu de test, puis choisit sur ce jeu la meilleure epoch et la meilleure technique : il ne reste
@@ -393,9 +393,9 @@ def build_model():
 \end{lstlisting}
 Paramètres : $(13+1)\times64=896$ ; $(64+1)\times64=4\,160$ ; $(64+1)\times1=65$ ; total $\mathbf{5\,121}$. Le réseau est
 petit exprès : avec 404 exemples, une grande capacité mènerait vite à l'overfitting (\renvoi{C3.4}{C3:capacite}).
-\textbf{Sortie linéaire} : la cible est un réel quelconque, qu'une sigmoid bornerait à $]0,1[$ (\renvoi{C1.15}{C1:sortie}).
+\textbf{Sortie linéaire} : la cible est un réel quelconque, qu'une sigmoid bornerait à $]0,1[$ (\renvoi{C1.19}{C1:sortie}).
 \textbf{MSE en perte} : la moyenne des $(\yhat-y)^2$ est différentiable partout et pénalise fortement les grosses erreurs
-(\renvoi{C1.14}{C1:pertes}) ; c'est elle que l'optimiseur minimise. \textbf{MAE en métrique} : la moyenne des $|\yhat-y|$ est
+(\renvoi{C1.17}{C1:pertes}) ; c'est elle que l'optimiseur minimise. \textbf{MAE en métrique} : la moyenne des $|\yhat-y|$ est
 dans l'unité de la cible, donc se lit directement ($2{,}5$ signifie $2\,500$~\$ d'erreur moyenne) ; une métrique est
 seulement suivie, elle n'entre pas dans le gradient.
 

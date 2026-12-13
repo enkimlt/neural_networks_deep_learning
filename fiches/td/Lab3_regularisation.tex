@@ -12,8 +12,8 @@ partie~2, Boston Housing (Q1--11) ; partie~3, optimiseurs (Q1--9). Ce qui est pr
 
 % =====================================================================
 \begin{exo}[Partie 1, §1--2 (Q1--3) : données IMDB et vectorisation multi-hot]
-\outils Entrée de taille fixe d'une couche dense (\renvoi{C1.3}{C1:dense}) ; sortie sigmoid, labels dans $\{0,1\}$
-(\renvoi{C1.15}{C1:sortie}).
+\outils Entrée de taille fixe d'une couche dense (\renvoi{C1.9}{C1:dense}) ; sortie sigmoid, labels dans $\{0,1\}$
+(\renvoi{C1.19}{C1:sortie}).
 
 \meth
 \begin{itemize}
@@ -32,7 +32,7 @@ nombre de mots \emph{distincts} de la critique.
 
 % =====================================================================
 \begin{exo}[Partie 1, §3 (Q4--9) : effet de la taille du modèle]
-\outils Paramètres d'une \code{Dense} (\renvoi{C1.21}{C1:params}) ; epoch et itérations (\renvoi{C1.19}{C1:epoch}) ;
+\outils Paramètres d'une \code{Dense} (\renvoi{C1.28}{C1:params}) ; epoch et itérations (\renvoi{C1.23}{C1:epoch}) ;
 overfitting (\renvoi{C3.3}{C3:overfitting}) ; capacité (\renvoi{C3.4}{C3:capacite}) ; lecture des courbes
 (\renvoi{C3.7}{C3:courbes}) ; biais--variance (\renvoi{C3.32}{C3:biais-variance}).
 
@@ -150,8 +150,8 @@ remontée qui suit. Les minima des modèles L1 et L2 contiennent la pénalité :
 
 % =====================================================================
 \begin{exo}[Partie 2, §9--11 (Q1--3) : données, normalisation, modèle de régression]
-\outils Sortie linéaire et \code{mse} en régression (\renvoi{C1.15}{C1:sortie}) ; MSE (\renvoi{C1.14}{C1:pertes}) ;
-paramètres (\renvoi{C1.21}{C1:params}) ; rôle du test (\renvoi{C3.6}{C3:split}) ; encadré « Pièges classiques » de C3.
+\outils Sortie linéaire et \code{mse} en régression (\renvoi{C1.19}{C1:sortie}) ; MSE (\renvoi{C1.17}{C1:pertes}) ;
+paramètres (\renvoi{C1.28}{C1:params}) ; rôle du test (\renvoi{C3.6}{C3:split}) ; encadré « Pièges classiques » de C3.
 
 \meth
 \begin{itemize}
@@ -247,9 +247,9 @@ un de 15), soit $3\,800$ en 200 epochs. En tout $4\times4=16$ entraînements, pl
 Type de question & Méthode\\
 \midrule
 Compter les paramètres & $(n_{\text{in}}+1)\,n_{\text{out}}$ par \code{Dense} ; 0 pour \code{Dropout} et pour un régulariseur
-(\renvoi{C1.21}{C1:params}).\\
+(\renvoi{C1.28}{C1:params}).\\
 Mises à jour par epoch & $\lceil N/|\Bc|\rceil$, $N$ étant le nombre d'exemples d'entraînement utilisés
-(\renvoi{C1.19}{C1:epoch}).\\
+(\renvoi{C1.23}{C1:epoch}).\\
 Détecter l'overfitting & \code{loss} qui baisse, \code{val\_loss} qui remonte ; donner l'epoch du minimum
 (\renvoi{C3.7}{C3:courbes}).\\
 Comparer des capacités & Epoch du minimum, vitesse de remontée ; biais--variance (\renvoi{C3.4}{C3:capacite},

@@ -1,0 +1,282 @@
+\documentclass[11pt,a4paper]{article}
+\input{../preambule.tex}
+\usepackage{textcomp}
+% Réglages locaux : listes un peu plus serrées (fiche dense), apostrophes droites dans le code.
+\setlist{itemsep=0pt,topsep=2pt,parsep=0pt}
+\lstset{upquote=true}
+\begin{document}
+\fiche{Lab2}{Rétropropagation codée à la main}{Lab 2 -- Implementing a Neural Network and Backpropagation}
+
+\textit{À lire avant de refaire le TP. Renvois : « C2.7 » = fiche C2, énoncé n°7. Fiches associées : \textbf{C2} (et C1 pour
+le neurone, les activations et le compte des paramètres). Source : énoncé \code{exercices/Lab2\_Backpropagation\_todo.pdf},
+sections 1 à 13, questions 1 à 25 ; bonus : Q18--20 et Q24--25. Tout se code en Python pur (\code{random}, \code{math},
+\code{csv}). Les « Réponse » ne donnent que ce qui se calcule à la main, une fois les poids connus.}
+
+\begin{alerte}[title={Trois conventions du TP à avoir en tête}]
+\begin{itemize}
+  \item \textbf{Vocabulaire.} L'énoncé appelle « activation » et note $a$ la somme pondérée $\sum_iw_ix_i+w_{\text{bias}}$ :
+        c'est la \emph{pré-activation} $z$ des slides et des fiches. La sortie du neurone s'appelle \code{output}
+        (\renvoi{C2.3}{C2:notations}).
+  \item \textbf{Signe du delta.} $\delta=(\text{expected}-\text{output})\times\sigma'$ en sortie, puis
+        $w\gets w+\eta\,\delta\,x$ : c'est la convention « erreur », $\delta=-\partial\Lc/\partial z$, celle de
+        l'\emph{Example 2} des slides CH2. L'annale 2025--2026 pose au contraire $\Delta=\partial L/\partial z$
+        (\renvoi{C2.8}{C2:conventions}).
+  \item \textbf{Perte.} La perte quadratique $\Lc=\frac12\sum_j(\text{expected}_j-\text{output}_j)^2$, avec des sorties
+        sigmoid. L'énoncé parle de « \emph{squared error} » (Q14) sans écrire ce $\frac12$ : il se lit dans le delta de sortie
+        (\renvoi{C2.10}{C2:sortie}).
+\end{itemize}
+\end{alerte}
+
+% =====================================================================
+\begin{exo}[§1--2 (Q1--4) : initialisation du réseau, graine]
+\outils Neurone, poids et biais (fiche C1) ; nombre de paramètres d'une couche dense, $(n_{\text{in}}+1)\,n_{\text{out}}$
+(\renvoi{C1.28}{C1:params}) ; initialisation aléatoire des poids (slides CH2, p.~6).
+
+\meth
+\begin{itemize}
+  \item \textbf{Structure de données, à savoir décrire.} Réseau $=$ liste de couches ; couche $=$ liste de neurones ;
+        neurone $=$ dictionnaire. La clé \code{'weights'} contient la liste des poids, \textbf{biais en dernier}. Les clés
+        \code{'output'} et \code{'delta'} s'ajouteront aux questions 8 et 11.
+  \item La couche d'entrée n'est pas dans la liste : elle n'a aucun poids. \code{n\_inputs} fixe seulement la longueur des
+        listes de poids de la couche cachée ($\texttt{n\_inputs}+1$), \code{n\_hidden} celle de la couche de sortie.
+  \item Un poids : \code{round(random(), 1)}. \code{seed(1)} avant l'initialisation rend l'exécution reproductible.
+\end{itemize}
+\indic Pour vérifier la reproductibilité (Q4) : réinitialiser la graine, reconstruire le réseau, comparer avec \code{==}.
+
+\rep Nombre de poids, biais compris : $(\texttt{n\_inputs}+1)\,\texttt{n\_hidden}+(\texttt{n\_hidden}+1)\,\texttt{n\_outputs}$.
+\code{initialize\_network(2, 3, 4)} : $3\times3+4\times4=25$ ; \code{(3, 2, 2)} : $4\times2+3\times2=14$ ;
+\code{(2, 1, 2)} : $3\times1+2\times2=7$. Après l'arrondi, un poids vaut $0$ ; $0{,}1$ ; … ; $1$ (onze valeurs, toutes
+positives ou nulles).
+\end{exo}
+
+% =====================================================================
+\begin{exo}[§3--4 (Q5--7) : activation et fonction de transfert]
+\outils Pré-activation et activation (\renvoi{C2.2}{C2:forward}) ; sigmoid (\renvoi{C1.6}{C1:activations}).
+
+\meth
+\begin{itemize}
+  \item \code{activate} : partir du biais, \code{weights[-1]}, puis ajouter \code{weights[i] * inputs[i]} pour les
+        \code{len(weights) - 1} autres poids. Boucler sur les poids et non sur les entrées : une colonne en trop dans
+        \code{inputs} (la classe) est alors ignorée.
+  \item \code{transfer} : la sigmoid, avec \code{exp} du module \code{math}.
+\end{itemize}
+
+\rep \code{activate([3.0, 5.0, 2], [-1, 1])} $=3\times(-1)+5\times1+2=4$. \code{transfer(0)} $=0{,}5$ ;
+\code{transfer(4)} $=0{,}9820$ ; \code{transfer(-4)} $=0{,}0180$ ($\sigma(-z)=1-\sigma(z)$).
+\end{exo}
+
+% =====================================================================
+\begin{exo}[§5 (Q8--9) : propagation avant]
+\outils \emph{Forward pass} couche par couche (\renvoi{C2.2}{C2:forward}) ; garder les valeurs du passage avant
+(\renvoi{C2.6}{C2:sens}).
+
+\meth
+\begin{itemize}
+  \item Une variable \code{inputs}, initialisée à \code{row}. Pour chaque couche : calculer la sortie de chaque neurone,
+        la ranger dans \code{neuron['output']}, puis remplacer \code{inputs} par la liste des sorties de la couche.
+  \item La fonction renvoie les sorties de la dernière couche.
+  \item \textbf{Pourquoi stocker \code{'output'}} : la passe arrière en a besoin pour la dérivée de la sigmoid et pour la
+        mise à jour des poids de la couche suivante.
+\end{itemize}
+
+\rep L'énoncé ne fixe pas de graine pour Q9. Avec \code{seed(1)}, dans notre exécution (Python 3.13) : neurone caché \code{[0.1, 0.8, 0.8]},
+sorties \code{[0.3, 0.5]} et \code{[0.4, 0.7]}. Pour \code{row = [1, 0]} : $z_h=0{,}1+0+0{,}8=0{,}9$,
+$a_h=\sigma(0{,}9)=0{,}7109$ ; $z_1=0{,}3\times0{,}7109+0{,}5=0{,}7133$, $a_1=0{,}6711$ ;
+$z_2=0{,}4\times0{,}7109+0{,}7=0{,}9844$, $a_2=0{,}7280$.
+\end{exo}
+
+% =====================================================================
+\begin{exo}[§6--7 (Q10--12) : dérivée de la sigmoid, rétropropagation de l'erreur]
+\outils Dérivée de la sigmoid avec la sortie (\renvoi{C2.9}{C2:derivees}) ; delta de sortie (\renvoi{C2.10}{C2:sortie}) ;
+récurrence neurone par neurone (\renvoi{C2.7}{C2:scalaire}) ; conventions de signe (\renvoi{C2.8}{C2:conventions}) ;
+exemple chiffré des slides (\renvoi{C2.13}{C2:ex}).
+
+\meth
+\begin{itemize}
+  \item \code{transfer\_derivative} reçoit la \textbf{sortie} $y=\sigma(a)$, pas la pré-activation : $y(1-y)$.
+  \item Parcourir les couches \textbf{à l'envers} : \code{reversed(range(len(network)))}. Deux cas seulement :
+        \begin{itemize}
+          \item dernière couche : erreur $=\text{expected}_j-\text{output}_j$ ;
+          \item couche cachée : erreur $=\sum_kw_{kj}\,\delta_k$, somme sur les neurones $k$ de la couche suivante.
+        \end{itemize}
+        Dans les deux cas, $\delta_j=\text{erreur}\times\texttt{transfer\_derivative}(\text{output}_j)$, rangé dans
+        \code{neuron['delta']}.
+  \item \textbf{Quel poids} : $w_{kj}$ est le poids numéro $j$ du neurone $k$ de la couche suivante, soit
+        \code{neuron['weights'][j]} : la flèche qui \emph{sort} du neurone $j$.
+  \item \textbf{Pourquoi de la sortie vers l'entrée, pourquoi stocker \code{'delta'}} : le delta d'un neurone caché
+        utilise les deltas de la couche suivante, qui doivent déjà exister (\renvoi{C2.6}{C2:sens}).
+\end{itemize}
+\indic Le biais n'entre pas dans la somme $\sum_kw_{kj}\delta_k$ : $j$ ne parcourt que les neurones de la couche courante.
+
+\rep \code{transfer\_derivative(0.5)} $=0{,}25$, sa valeur maximale. Suite de l'exercice 3, avec \code{expected = [0, 1]} :
+$\delta_1=(0-0{,}6711)\times0{,}6711\times0{,}3289=-0{,}1481$ ;
+$\delta_2=(1-0{,}7280)\times0{,}7280\times0{,}2720=0{,}05387$ ;
+$\delta_h=\big(0{,}3\times(-0{,}1481)+0{,}4\times0{,}05387\big)\times0{,}7109\times0{,}2891=-0{,}004704$.
+\end{exo}
+
+% =====================================================================
+\begin{exo}[§8 (Q13) : mise à jour des poids]
+\outils Gradient d'un poids $=$ delta à l'arrivée $\times$ activation au départ (\renvoi{C2.7}{C2:scalaire}) ; les deux
+écritures de la mise à jour (\renvoi{C2.8}{C2:conventions}).
+
+\meth
+\begin{itemize}
+  \item Pour chaque neurone : \code{weights[j] += l\_rate * delta * inputs[j]}, puis le biais,
+        \code{weights[-1] += l\_rate * delta} (son entrée vaut 1).
+  \item \textbf{Les entrées d'un neurone} : la ligne de données sans sa dernière colonne (\code{row[:-1]}) pour la
+        première couche ; les \code{'output'} de la couche précédente pour les autres.
+  \item Le signe « $+$ » va avec le delta du TP. Avec $\delta=\partial\Lc/\partial z$, on écrirait $w\gets w-\eta\,\delta\,x$ :
+        même mise à jour.
+\end{itemize}
+\indic \code{update\_weights} s'appelle \textbf{après} \code{backward\_propagate\_error} : tous les deltas sont calculés
+avec les anciens poids.
+
+\rep Suite de l'exercice 4 avec $\eta=0{,}5$ et \code{row = [1, 0, None]}. Neurone de sortie 1 :
+$0{,}3+0{,}5\times(-0{,}1481)\times0{,}7109=0{,}2473$, biais $0{,}5+0{,}5\times(-0{,}1481)=0{,}4259$. Neurone caché :
+$0{,}1+0{,}5\times(-0{,}004704)\times1=0{,}0976$ ; le deuxième poids reste $0{,}8$ (entrée nulle) ; biais $0{,}7976$.
+\end{exo}
+
+% =====================================================================
+\begin{exo}[§9 (Q14--15) : entraînement]
+\outils SGD pur, batch de taille 1 (\renvoi{C1.22}{C1:sgd} ; slides CH2, p.~11 et 48) ; une itération complète (encadré
+« Méthode » de la fiche C2).
+
+\meth
+\begin{itemize}
+  \item Deux boucles : sur les epochs, puis sur les exemples. Pour chaque exemple, dans l'ordre : passe avant, vecteur
+        attendu, cumul de l'erreur, passe arrière, mise à jour.
+  \item \textbf{One-hot} : \code{expected = [0] * n\_outputs}, puis \code{expected[row[-1]] = 1}. La classe doit donc être un
+        entier entre $0$ et \code{n\_outputs - 1}.
+  \item \textbf{Mise à jour après chaque exemple} : c'est du SGD pur, pas une descente de gradient sur tout le jeu.
+  \item Erreur affichée : somme sur l'epoch de $\sum_k(\text{expected}_k-\text{output}_k)^2$. Elle doit décroître.
+\end{itemize}
+
+\rep Réseau 2--2--2 : $3\times2+3\times2=12$ poids. 10 exemples et 40 epochs : $10\times40=400$ mises à jour. La classe 1
+parmi 2 s'encode \code{[0, 1]}. L'erreur d'un exemple est au plus $2$, donc au plus $20$ par epoch.
+\end{exo}
+
+% =====================================================================
+\begin{exo}[§10 (Q16--17) : prédiction]
+\outils Une sortie par classe, classe prédite $=$ argmax (\renvoi{C1.19}{C1:sortie}).
+
+\meth Une passe avant, puis \code{outputs.index(max(outputs))} : l'indice de la plus grande sortie.
+
+\indic Q17 prédit sur les exemples qui ont servi à l'entraînement : que mesure-t-on, et que ne mesure-t-on pas ?
+
+\rep Sorties \code{[0.2, 0.7]} : classe 1. Les sorties sigmoid ne somment pas à 1 : ce ne sont pas des probabilités.
+\end{exo}
+
+% =====================================================================
+\begin{exo}[§11 (Q18--20, bonus) : activations et pertes au choix]
+\outils Dérivées de tanh, ReLU et de l'identité (\renvoi{C2.9}{C2:derivees}) ; delta de sortie selon le couple (activation,
+perte) (\renvoi{C2.10}{C2:sortie}) ; softmax + cross-entropy (\renvoi{C2.11}{C2:softmax}) ; configurations cohérentes
+(\renvoi{C1.19}{C1:sortie}) ; neurone ReLU éteint (\renvoi{C2.15}{C2:relu-mort}).
+
+\meth
+\begin{itemize}
+  \item Un paramètre \code{activations}, liste d'un nom par couche. \code{transfer} et \code{transfer\_derivative}
+        reçoivent ce nom ; \code{activate} n'a pas à changer. Toutes les dérivées s'écrivent avec la sortie.
+  \item La softmax a besoin des pré-activations de \emph{toute} la couche : calculer d'abord la liste des $z$, puis les
+        sorties.
+  \item Perte : seul le delta \textbf{de sortie} change. Avec softmax ou sigmoid et la cross-entropy, plus de facteur
+        \code{transfer\_derivative}.
+  \item Régression : une sortie linéaire, et la cible réelle à la place du vecteur one-hot.
+\end{itemize}
+% À VÉRIFIER : énoncé p. 4, Q19 : « delta_j = yhat_j - y_j », de signe opposé au delta des sections 7 et 8 du même énoncé.
+\emph{Remarque sur l'énoncé.} Q19 écrit $\delta_j=\yhat_j-y_j$ : c'est $\partial\Lc/\partial z_j$. Avec la mise à jour
+$w\gets w+\eta\,\delta\,x$ du TP, quel signe faut-il coder ?
+
+\rep \code{softmax([1, 2, 3])} $=(0{,}0900\,;0{,}2447\,;0{,}6652)$, de somme 1. Dérivées avec la sortie $a$ : $1-a^2$
+(tanh), $1$ si $a>0$ et $0$ sinon (ReLU), $1$ (linéaire). Softmax + cross-entropy, $\yhat=(0{,}2\,;0{,}7\,;0{,}1)$, classe 1 :
+$\partial\Lc/\partial z=\yhat-y=(0{,}2\,;-0{,}3\,;0{,}1)$.
+\end{exo}
+
+% =====================================================================
+\begin{exo}[§12 (Q21--23) : le Seeds Dataset]
+\outils Nombre de poids (\renvoi{C1.28}{C1:params}) ; saturation de la sigmoid et gradient évanescent
+(\renvoi{C2.14}{C2:vanishing}).
+
+\meth
+\begin{itemize}
+  \item \code{load\_csv} : \code{csv.reader} rend des chaînes ; convertir chaque champ en \code{float}, puis la dernière
+        colonne en entier \textbf{à partir de 0} (elle sert d'indice dans le vecteur one-hot).
+  \item Q22 : entrées $=$ nombre de colonnes $-\,1$ ; sorties $=$ nombre de valeurs distinctes de la dernière colonne.
+  \item Regarder l'ordre de grandeur des colonnes avant d'entraîner : avec des poids initiaux positifs, de grandes
+        entrées saturent les sigmoid. L'énoncé ne parle pas de normalisation.
+\end{itemize}
+Le fichier \code{seeds\_dataset.csv} n'est pas dans le dossier : aucune valeur n'est donnée ici.
+
+\rep Trois variétés (énoncé), donc 3 sorties. Avec $n$ mesures par grain et 10 neurones cachés :
+$(n+1)\times10+11\times3=10\,n+43$ poids ; pour $n=7$ (description publique du jeu, hors énoncé) : $113$.
+\end{exo}
+
+% =====================================================================
+\begin{exo}[§13 (Q24--25, bonus) : plusieurs couches cachées]
+\outils Récurrence arrière valable pour toute couche (\renvoi{C2.5}{C2:bp}) ; l'\emph{Example 2} des slides, à deux
+couches cachées (\renvoi{C2.13}{C2:ex}).
+
+\meth La liste des tailles \code{[n\_inputs] + n\_hidden + [n\_outputs]} : la couche $k$ a \code{sizes[k + 1]} neurones de
+\code{sizes[k] + 1} poids chacun.
+
+\indic Q25 : relire les boucles de \code{forward\_propagate} et de \code{backward\_propagate\_error}. Où le nombre de
+couches intervient-il ? Combien de cas la passe arrière distingue-t-elle ?
+
+\rep \code{n\_hidden = [3, 5, 4]} avec 2 entrées et 2 sorties : $3\times3+4\times5+6\times4+5\times2=63$ poids. Contrôle
+possible : sur le réseau de l'\emph{Example 2} (poids des slides, biais nuls, entrée \code{[2, -1]}), la passe avant doit
+rendre $0{,}6485$.
+\end{exo}
+
+% =====================================================================
+\section*{Synthèse : type de question $\to$ méthode}
+{\small\renewcommand{\arraystretch}{1.1}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{0.27\linewidth}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Type de question & Méthode\\
+\midrule
+Décrire la structure de données & Liste de couches, liste de neurones, dictionnaire ; biais en dernier ; pas de couche
+d'entrée.\\
+Compter les poids & $(n_{\text{in}}+1)\,n_{\text{out}}$ par couche, biais compris (\renvoi{C1.28}{C1:params}).\\
+Calculer une sortie à la main & $z=\sum_iw_ix_i+b$, puis $a=\sigma(z)$, couche par couche (\renvoi{C2.2}{C2:forward}).\\
+Delta de sortie du TP & $(\text{expected}-\text{output})\times\text{output}\,(1-\text{output})$
+(\renvoi{C2.10}{C2:sortie}, signe du TP).\\
+Delta d'un neurone caché & $\big(\sum_kw_{kj}\delta_k\big)\times\text{output}\,(1-\text{output})$, flèches sortantes
+(\renvoi{C2.7}{C2:scalaire}).\\
+Mettre à jour un poids & $w\gets w+\eta\,\delta\,x$, $x$ : entrée du neurone ; biais : $x=1$
+(\renvoi{C2.8}{C2:conventions}).\\
+Justifier l'ordre des calculs & Avant, puis arrière de la sortie vers l'entrée, puis mise à jour
+(\renvoi{C2.6}{C2:sens}).\\
+Nommer la variante de descente & Une mise à jour par exemple : SGD pur (\renvoi{C1.22}{C1:sgd}).\\
+Encoder la classe, prédire & Vecteur one-hot ; argmax des sorties (\renvoi{C1.19}{C1:sortie}).\\
+Changer d'activation & Dérivée écrite avec la sortie : $a(1-a)$, $1-a^2$, $\1_{\{a>0\}}$, $1$
+(\renvoi{C2.9}{C2:derivees}).\\
+Passer à la cross-entropy & Delta de sortie sans la dérivée : $y-\yhat$ dans la convention du TP
+(\renvoi{C2.11}{C2:softmax}).\\
+Ajouter des couches cachées & Rien à changer dans les passes avant et arrière (\renvoi{C2.5}{C2:bp}).\\
+\bottomrule
+\end{tabularx}}
+
+\section*{Questions de cours que ce TP peut inspirer à l'examen}
+{\small Réponses courtes à la fin du corrigé (\code{corriges/Lab2\_corrige.pdf}), dans le même ordre.
+\begin{enumerate}
+  \item Comment le réseau est-il représenté en Python dans ce TP ? Où est le biais ? Pourquoi la couche d'entrée
+        n'apparaît-elle pas ?
+  \item Combien de poids, biais compris, a un réseau à une couche cachée ? Application au réseau 3--2--2.
+  \item Que calculent \code{activate} et \code{transfer} ? Quelle différence entre pré-activation et activation ?
+  \item Pourquoi \code{forward\_propagate} range-t-elle la sortie de chaque neurone dans son dictionnaire ?
+  \item Pourquoi peut-on calculer la dérivée de la sigmoid à partir de sa sortie ? Écrire \code{transfer\_derivative}.
+  \item Donner le delta d'un neurone de sortie et celui d'un neurone caché dans ce TP. De quelle perte viennent-ils ?
+  \item Pourquoi calcule-t-on les deltas de la sortie vers l'entrée ? Pourquoi les stocke-t-on ?
+  \item Écrire la mise à jour d'un poids et du biais. Pourquoi un signe « $+$ », alors que la descente de gradient
+        s'écrit avec un « $-$ » ?
+  \item À quelle fréquence le TP met-il les poids à jour ? Comment s'appelle cette variante, et quelles sont les autres ?
+  \item Pourquoi faut-il calculer tous les deltas avant de modifier le moindre poids ?
+  \item Comment la classe d'un exemple est-elle encodée pour l'entraînement ? Comment \code{predict} choisit-elle la classe ?
+  \item Pourquoi initialiser les poids au hasard plutôt qu'à une même valeur ?
+  \item Que devient le delta de sortie avec une sortie softmax ou sigmoid et la cross-entropy ? Que change-t-on dans le code ?
+  \item Pourquoi \code{forward\_propagate} et \code{backward\_propagate\_error} marchent-elles sans modification avec
+        plusieurs couches cachées ?
+  \item Quelle activation de sortie et quelle perte pour une classification binaire, une classification à trois classes,
+        une régression ?
+\end{enumerate}}
+
+\end{document}

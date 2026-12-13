@@ -32,8 +32,9 @@ Ne jamais modifier `lectures/` ni `exercices/`. Les PDF compilés sont versionn�
   fiche (« Sources : slides CH3, p. 24–26 ; annale 2025–2026, ex. 3 »).
 - **Hors cours.** Tout résultat standard absent des documents du dossier est signalé : environnement `horscours`, ou
   mention « hors cours » / « standard » dans le texte. Ne jamais faire passer un résultat extérieur pour du cours.
-  Tant que les slides d'un chapitre ne sont pas dans `lectures/`, sa fiche est rédigée à partir des annales et du contenu
-  standard, et le dit dans sa ligne de sources : la réaligner sur les slides dès qu'ils sont ajoutés.
+  Si les slides d'un chapitre manquent dans `lectures/`, sa fiche est rédigée à partir des annales et du contenu standard
+  et le dit dans sa ligne de sources ; on la réaligne sur les slides dès qu'ils sont ajoutés. Les slides CH1, CH2 et CH4
+  n'ont pas de numéro utilisable : les citer par page du PDF ; CH3 par son numéro imprimé.
 - **Sources douteuses.** Si une slide ou un énoncé paraît faux, ambigu ou incohérent : on le reproduit ou on choisit une
   lecture raisonnable, on l'explique dans un encadré `alerte` (« Attention à l'énoncé ») ou une courte « Remarque sur
   l'énoncé », on laisse un commentaire `% À VÉRIFIER : <raison>` dans le source, et on l'ajoute à la section
@@ -46,7 +47,9 @@ Ne jamais modifier `lectures/` ni `exercices/`. Les PDF compilés sont versionn�
 - **Notation.** Celle des slides CH3 : `θ` (tous les paramètres), `h_θ(x)` (sortie), `W^(ℓ)`, `b^(ℓ)`, pré-activation
   `z^(ℓ)`, activation `a^(ℓ)`, fonction d'activation `σ`, `δ^(ℓ) = ∂L/∂z^(ℓ)`, learning rate `η`, coefficient de
   régularisation `λ`, perte d'un exemple `ℓ(·,·)`, perte moyenne `L`. Les annales écrivent `X` pour l'activation, `Δ`
-  pour `δ`, `g` pour `σ` et `w0` pour le biais : donner la correspondance quand on traite une annale.
+  pour `δ`, `g` pour `σ` et `w0` pour le biais : donner la correspondance quand on traite une annale. Le cours emploie deux
+  conventions de signe pour le delta (`δ = ∂L/∂z` avec `w ← w − η δ a`, ou `δ = −∂L/∂z` avec `w ← w + α a δ` dans
+  l'« Example 2 » de CH2 et le Lab 2) : dire laquelle on suit (C2.8). Convolution : `K` filtres de taille `F` (slides CH4).
 - **Valeurs numériques.** Virgule décimale, 3 ou 4 chiffres significatifs, calculs intermédiaires gardés avec plus de
   précision que le résultat affiché (l'examen autorise la calculatrice).
 

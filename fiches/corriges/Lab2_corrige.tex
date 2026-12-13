@@ -1,0 +1,729 @@
+\documentclass[11pt,a4paper]{article}
+\input{../preambule.tex}
+\usepackage{textcomp}
+% ---------- Macros locales (propres à ce corrigé) ----------
+% Encadré local pour les résultats : cadre noir sobre, comme sur une copie
+\newtcolorbox{resultat}{enhanced,breakable,sharp corners,boxrule=0.5pt,colback=white,colframe=black,left=4pt,right=4pt,top=2pt,bottom=2pt}
+% \question{numéro}{rappel bref de la question}
+\newcommand{\question}[2]{\par\medskip\noindent\textbf{\ifx\relax#1\relax Question.\else Question~#1.\fi}~\textit{#2}\par\smallskip}
+% \besoin{hauteur} : coupe la page avant, s'il reste moins que cette hauteur (pas de titre isolé en bas de page)
+\newcommand{\besoin}[1]{\par\vskip0pt plus #1\penalty-200\vskip0pt plus -#1\relax}
+% \sect{numéro de section de l'énoncé}{titre}
+\newcommand{\sect}[2]{\besoin{5\baselineskip}\par\medskip\noindent{\large\bfseries §#1 -- #2}\par\nopagebreak}
+% \partie{titre} : titre de partie, plus compact que \section*
+\newcommand{\partie}[1]{\besoin{9\baselineskip}\par\bigskip\noindent{\Large\bfseries #1}\par\nopagebreak\smallskip}
+\newcommand{\obs}{\textbf{Résultat.}~}
+\newcommand{\expl}{\textbf{Explication.}~}
+% Réglages locaux : code un peu plus petit, apostrophes droites, listes et encadrés serrés.
+\lstset{basicstyle=\ttfamily\fontsize{8.4}{10}\selectfont,aboveskip=3pt,belowskip=1pt,upquote=true}
+% Environnement local « sortie » : ce que le code affiche (non exécuté, recopié de l'exécution)
+\lstnewenvironment{sortie}{\lstset{language={},frame=leftline,framerule=1.5pt,rulecolor=\color{gray!60},
+  backgroundcolor={},basicstyle=\ttfamily\scriptsize,xleftmargin=12pt,aboveskip=2pt,belowskip=2pt,upquote=true}}{}
+\setlist{itemsep=0pt,topsep=1pt,parsep=0pt}
+\tcbset{before skip=4pt,after skip=4pt}
+\setlength{\medskipamount}{4pt plus 1pt minus 1pt}\setlength{\smallskipamount}{2pt plus 1pt}\setlength{\parskip}{2pt}
+\begin{document}
+\fiche{Lab2}{Corrigé -- Lab 2 : rétropropagation}{Lab 2 -- Implementing a Neural Network and Backpropagation}
+
+\textit{Énoncé : \code{exercices/Lab2\_Backpropagation\_todo.pdf}. À lire après avoir cherché. Correction officielle absente du
+dossier : corrigé établi à partir de l'énoncé et de la fiche C2 ; tout le code a été exécuté. Les sorties sont celles de
+notre exécution (Python 3.13, modules \code{random}, \code{math} et \code{csv} seulement) ; les barres grises les signalent.
+Renvois : « C2.7 » = fiche C2, énoncé n°7. Notation de la fiche C2 : pré-activation $z$, activation $a$, perte $\Lc$,
+learning rate $\eta$. Convention de signe du TP : $\delta=-\partial\Lc/\partial z$ (\renvoi{C2.8}{C2:conventions}).}
+
+% =====================================================================
+\sect{1}{Initialisation du réseau}
+\question{1--2}{Écrire \code{initialize\_network(n\_inputs, n\_hidden, n\_outputs)} et \code{write(network)}.}
+\begin{lstlisting}
+from random import seed, random
+from math import exp
+
+def initialize_network(n_inputs, n_hidden, n_outputs):
+    hidden_layer = [{'weights': [round(random(), 1) for _ in range(n_inputs + 1)]}
+                    for _ in range(n_hidden)]              # n_inputs poids, puis le biais
+    output_layer = [{'weights': [round(random(), 1) for _ in range(n_hidden + 1)]}
+                    for _ in range(n_outputs)]             # n_hidden poids, puis le biais
+    return [hidden_layer, output_layer]
+
+def write(network):
+    for i, layer in enumerate(network):
+        print('Couche', i + 1)
+        for neuron in layer:
+            print('   ', neuron)
+\end{lstlisting}
+\expl Le réseau est une \textbf{liste de couches} ; une couche est une \textbf{liste de neurones} ; un neurone est un
+\textbf{dictionnaire} dont la clé \code{'weights'} contient ses poids, \textbf{biais en dernier}. Un neurone a donc autant
+de poids que d'entrées, plus un. La couche d'entrée n'est pas dans la liste : elle ne calcule rien et n'a aucun poids ;
+\code{n\_inputs} ne fixe que la longueur des listes de la première couche. Le dictionnaire recevra ensuite les clés
+\code{'output'} (question 8) et \code{'delta'} (question 11).
+\begin{resultat}
+Nombre de poids, biais compris (\renvoi{C1.28}{C1:params}) :
+$(\texttt{n\_inputs}+1)\times\texttt{n\_hidden}+(\texttt{n\_hidden}+1)\times\texttt{n\_outputs}$.
+\end{resultat}
+
+\question{3}{Tester sur un réseau à 2 entrées, 3 neurones cachés et 4 sorties.}
+\code{write(initialize\_network(2, 3, 4))} affiche une première couche de 3 neurones à $2+1=3$ poids, puis une seconde de
+4 neurones à $3+1=4$ poids : $3\times3+4\times4=25$ poids. Sans graine, leurs valeurs changent à chaque exécution.
+
+% À VÉRIFIER : énoncé p. 1, Q1 : « values drawn uniformly in [0, 1[, rounded to one decimal place ». Vérifié sur le texte du PDF.
+\emph{Remarque sur l'énoncé.} Après l'arrondi, un poids vaut $0$ ; $0{,}1$ ; … ; $1$ : la valeur $1{,}0$ est possible
+(tirage au-dessus de $0{,}95$), bien que le tirage soit dans $[0,1[$. Tous les poids initiaux sont positifs ou nuls, alors que les
+slides CH2 (p.~6) tirent $w_0\sim\mathcal N(0,\sigma^2)$, centré en $0$. Cela suffit pour le jeu jouet du TP.
+
+\sect{2}{Vérification de l'initialisation}
+\question{4}{Avec \code{seed(1)}, initialiser un réseau 3--2--2, l'afficher, vérifier la reproductibilité.}
+\begin{lstlisting}
+seed(1)
+network = initialize_network(3, 2, 2)
+write(network)
+seed(1)
+print(initialize_network(3, 2, 2) == network)             # même graine : mêmes poids
+\end{lstlisting}
+\begin{sortie}
+Couche 1
+    {'weights': [0.1, 0.8, 0.8, 0.3]}
+    {'weights': [0.5, 0.4, 0.7, 0.8]}
+Couche 2
+    {'weights': [0.1, 0.0, 0.8]}
+    {'weights': [0.4, 0.8, 0.0]}
+True
+\end{sortie}
+\expl \code{random()} est un générateur \emph{pseudo}-aléatoire : la graine fixe son état, donc toute la suite des tirages.
+Deux exécutions avec \code{seed(1)} donnent les mêmes $(3+1)\times2+(2+1)\times2=14$ poids. Les trois premiers tirages
+sont $0{,}1344$ ; $0{,}8474$ ; $0{,}7638$, arrondis en $0{,}1$ ; $0{,}8$ ; $0{,}8$.
+
+\sect{3}{Activation d'un neurone}
+\question{5--6}{Écrire \code{activate(weights, inputs)} ; tester sur \code{weights = [3.0, 5.0, 2]}, \code{inputs = [-1, 1]}.}
+\begin{lstlisting}
+def activate(weights, inputs):
+    activation = weights[-1]                               # le biais
+    for i in range(len(weights) - 1):
+        activation += weights[i] * inputs[i]
+    return activation
+
+print(activate([3.0, 5.0, 2], [-1, 1]))
+\end{lstlisting}
+\begin{resultat}
+$z=\sum_iw_ix_i+w_{\text{bias}}=3\times(-1)+5\times1+2=4$ : le programme affiche \code{4.0}.
+\end{resultat}
+\expl C'est la somme pondérée des entrées plus le biais, c'est-à-dire la \textbf{pré-activation} $z$
+(\renvoi{C2.2}{C2:forward}). La boucle s'arrête à \code{len(weights) - 1} : si la ligne de données a une colonne de plus
+(la classe), elle n'est pas lue.
+
+% À VÉRIFIER : énoncé p. 2, Q5 : « computes the activation (pre-activation ...) : a = sum_i w_i x_i + w_bias ». Vérifié sur le PDF.
+\emph{Remarque sur l'énoncé.} L'énoncé appelle « activation » et note $a$ cette somme pondérée. Dans les slides CH2,
+la somme pondérée est $z$ ; $a$ (\emph{Example 2}) ou $x$ (p.~8) désigne la sortie du neurone, \emph{après} la fonction
+d'activation (\renvoi{C2.3}{C2:notations}). À l'examen, préciser ce qu'on note $a$.
+
+\sect{4}{Fonction de transfert}
+\question{7}{Écrire \code{transfer(activation)} : la sigmoid.}
+\begin{lstlisting}
+def transfer(activation):
+    return 1.0 / (1.0 + exp(-activation))
+
+print(transfer(0), round(transfer(4.0), 4))
+\end{lstlisting}
+\obs \code{0.5 0.982}. La sigmoid $\sigma(z)=1/(1+e^{-z})$ ramène la pré-activation dans $]0,1[$, avec $\sigma(0)=0{,}5$
+(\renvoi{C1.6}{C1:activations}). « Fonction de transfert » est un autre nom de la fonction d'activation.
+
+\sect{5}{Propagation avant}
+\question{8--9}{Écrire \code{forward\_propagate(network, row)} ; tester sur un réseau 2--1--2 et \code{row = [1, 0]}.}
+\begin{lstlisting}
+def forward_propagate(network, row):
+    inputs = row
+    for layer in network:
+        new_inputs = []
+        for neuron in layer:
+            neuron['output'] = transfer(activate(neuron['weights'], inputs))
+            new_inputs.append(neuron['output'])
+        inputs = new_inputs           # les sorties d'une couche sont les entrées de la suivante
+    return inputs
+
+seed(1)
+network = initialize_network(2, 1, 2)
+write(network)
+print(forward_propagate(network, [1, 0]))
+write(network)
+\end{lstlisting}
+\begin{sortie}
+Couche 1
+    {'weights': [0.1, 0.8, 0.8]}
+Couche 2
+    {'weights': [0.3, 0.5]}
+    {'weights': [0.4, 0.7]}
+[0.6711265850507707, 0.7279763996434003]
+Couche 1
+    {'weights': [0.1, 0.8, 0.8], 'output': 0.7109495026250039}
+Couche 2
+    {'weights': [0.3, 0.5], 'output': 0.6711265850507707}
+    {'weights': [0.4, 0.7], 'output': 0.7279763996434003}
+\end{sortie}
+L'énoncé ne fixe pas de graine ici ; \code{seed(1)} rend la sortie reproductible. Contrôle à la main
+(\renvoi{C2.2}{C2:forward}) :
+\begin{align*}
+z_h&=0{,}1\times1+0{,}8\times0+0{,}8=0{,}9, & a_h&=\sigma(0{,}9)=0{,}7109,\\
+z_1&=0{,}3\times0{,}7109+0{,}5=0{,}7133, & a_1&=\sigma(0{,}7133)=0{,}6711,\\
+z_2&=0{,}4\times0{,}7109+0{,}7=0{,}9844, & a_2&=\sigma(0{,}9844)=0{,}7280.
+\end{align*}
+\expl On stocke la sortie de chaque neurone dans son dictionnaire parce que la passe arrière en a besoin deux fois : pour
+la dérivée $\sigma'(z)=a(1-a)$ du neurone lui-même, et comme entrée $x_i$ dans la mise à jour des poids de la couche
+suivante. C'est le « garder les $z$ et les $a$ » de la fiche C2 (\renvoi{C2.6}{C2:sens}) ; ici $a$ suffit, car la dérivée de
+la sigmoid s'écrit avec $a$.
+
+\sect{6}{Dérivée de la fonction de transfert}
+\question{10}{Écrire \code{transfer\_derivative(output)}.}
+\begin{lstlisting}
+def transfer_derivative(output):
+    return output * (1.0 - output)
+\end{lstlisting}
+\expl Avec $y=\sigma(a)$, $\sigma'(a)=y(1-y)$ (\renvoi{C2.9}{C2:derivees}). La fonction reçoit la \textbf{sortie} du
+neurone, pas sa pré-activation : rien à recalculer. Maximum : $0{,}25$, pour une sortie de $0{,}5$.
+
+\sect{7}{Rétropropagation de l'erreur}
+\question{11}{Écrire \code{backward\_propagate\_error(network, expected)}.}
+\begin{lstlisting}
+def backward_propagate_error(network, expected):
+    for i in reversed(range(len(network))):            # de la couche de sortie vers la première
+        for j, neuron in enumerate(network[i]):
+            if i == len(network) - 1:                      # sortie : écart à la cible
+                error = expected[j] - neuron['output']
+            else:                                 # couche cachée : somme sur la couche suivante
+                error = sum(n['weights'][j] * n['delta'] for n in network[i + 1])
+            neuron['delta'] = error * transfer_derivative(neuron['output'])
+\end{lstlisting}
+\expl Formules de l'énoncé, avec $\sigma'=\texttt{transfer\_derivative}$ :
+\[
+\delta_j^{\text{sortie}}=(\text{expected}_j-\text{output}_j)\,\sigma'(\text{output}_j),\qquad
+\delta_j^{\text{caché}}=\Big(\sum_kw_{kj}\,\delta_k\Big)\,\sigma'(\text{output}_j).
+\]
+\begin{itemize}
+  \item \textbf{D'où elles viennent.} La perte d'un exemple est $\Lc=\frac12\sum_j(\text{expected}_j-\text{output}_j)^2$.
+  Par la règle de la chaîne, $\dpart{\Lc}{z_j}=-(\text{expected}_j-\text{output}_j)\,\sigma'(z_j)$ en sortie : le $\delta$
+  du TP est $-\partial\Lc/\partial z$. C'est la convention « erreur » de l'\emph{Example 2} des slides CH2, opposée à celle
+  de l'annale 2025--2026 (\renvoi{C2.8}{C2:conventions}, \renvoi{C2.10}{C2:sortie}). La récurrence est la même dans les
+  deux conventions (\renvoi{C2.7}{C2:scalaire}).
+  \item \textbf{Quel poids.} $w_{kj}$ est le poids que le neurone $k$ de la couche suivante donne à son entrée $j$ :
+  \code{n['weights'][j]}. C'est la flèche $j\to k$, celle qui \emph{sort} du neurone $j$.
+  \item \textbf{Pourquoi de la sortie vers l'entrée.} Le delta d'un neurone caché dépend des deltas de la couche suivante,
+  qui doivent donc être déjà calculés et \textbf{stockés} (clé \code{'delta'}) : un seul passage arrière suffit
+  (\renvoi{C2.6}{C2:sens}).
+\end{itemize}
+
+\question{12}{Tester sur le réseau de la question 9, avec \code{expected = [0, 1]}.}
+\begin{lstlisting}
+backward_propagate_error(network, [0, 1])
+write(network)
+\end{lstlisting}
+\begin{sortie}
+Couche 1
+    {'weights': [0.1, 0.8, 0.8], 'output': 0.7109495026250039, 'delta': -0.004704162927836108}
+Couche 2
+    {'weights': [0.3, 0.5], 'output': 0.6711265850507707, 'delta': -0.1481281685644896}
+    {'weights': [0.4, 0.7], 'output': 0.7279763996434003, 'delta': 0.053867952550112806}
+\end{sortie}
+Avant l'appel, le réseau est celui de la fin de la question 9 (sans clé \code{'delta'}). Contrôle à la main :
+\begin{align*}
+\delta_1&=(0-0{,}6711)\times0{,}6711\times(1-0{,}6711)=-0{,}6711\times0{,}2207=-0{,}1481,\\
+\delta_2&=(1-0{,}7280)\times0{,}7280\times(1-0{,}7280)=0{,}2720\times0{,}1980=0{,}05387,\\
+\delta_h&=\big(0{,}3\times(-0{,}1481)+0{,}4\times0{,}05387\big)\times0{,}7109\times(1-0{,}7109)=-0{,}02289\times0{,}2055=-0{,}004704.
+\end{align*}
+Lecture des signes : la sortie 1 ($0{,}67$) doit baisser vers $0$, son delta est négatif ; la sortie 2 ($0{,}73$) doit
+monter vers $1$, son delta est positif.
+
+\sect{8}{Mise à jour des poids}
+\question{13}{Écrire \code{update\_weights(network, row, l\_rate)}.}
+\begin{lstlisting}
+def update_weights(network, row, l_rate):
+    for i, layer in enumerate(network):
+        inputs = row[:-1] if i == 0 else [n['output'] for n in network[i - 1]]
+        for neuron in layer:
+            for j in range(len(inputs)):
+                neuron['weights'][j] += l_rate * neuron['delta'] * inputs[j]
+            neuron['weights'][-1] += l_rate * neuron['delta']       # biais : entrée constante 1
+
+update_weights(network, [1, 0, None], 0.5)             # la dernière colonne (la classe) est ignorée
+print([[round(w, 4) for w in neuron['weights']] for layer in network for neuron in layer])
+\end{lstlisting}
+\begin{sortie}
+[[0.0976, 0.8, 0.7976], [0.2473, 0.4259], [0.4191, 0.7269]]
+\end{sortie}
+\expl La règle $w_i\gets w_i+\eta\,\delta\,x_i$, $w_{\text{bias}}\gets w_{\text{bias}}+\eta\,\delta$ est la descente de
+gradient : $\dpart{\Lc}{w_i}=\dpart{\Lc}{z}\,x_i=-\delta\,x_i$, donc $w_i-\eta\,\dpart{\Lc}{w_i}=w_i+\eta\,\delta\,x_i$. Le
+signe « $+$ » vient de la convention $\delta=-\partial\Lc/\partial z$ (\renvoi{C2.8}{C2:conventions}). L'entrée $x_i$ est
+celle \emph{du neurone} : la ligne de données sans sa dernière colonne pour la première couche, les sorties de la couche
+précédente ensuite. Exemple : $0{,}3+0{,}5\times(-0{,}1481)\times0{,}7109=0{,}2473$ ; le deuxième poids du neurone caché ne
+bouge pas, son entrée vaut $0$. La mise à jour vient \textbf{après} le calcul de tous les deltas : ils utilisent les
+anciens poids.
+
+\sect{9}{Entraînement du réseau}
+\question{14}{Écrire \code{train\_network(network, train, l\_rate, n\_epoch, n\_outputs)}.}
+\begin{lstlisting}
+def train_network(network, train, l_rate, n_epoch, n_outputs):
+    for epoch in range(n_epoch):
+        sum_error = 0.0
+        for row in train:
+            outputs = forward_propagate(network, row)                   # 1. passe avant
+            expected = [0] * n_outputs                         # 2. vecteur one-hot de la classe
+            expected[row[-1]] = 1
+            sum_error += sum((expected[k] - outputs[k]) ** 2 for k in range(n_outputs))    # 3.
+            backward_propagate_error(network, expected)                 # 4. passe arrière
+            update_weights(network, row, l_rate)                        # 5. mise à jour
+        print('>epoch=%d, lrate=%.3f, error=%.3f' % (epoch, l_rate, sum_error))
+\end{lstlisting}
+\expl Les poids sont modifiés \textbf{après chaque exemple} : c'est le SGD pur, batch de taille 1
+(\renvoi{C1.22}{C1:sgd} ; slides CH2 p.~11), et non la descente de gradient sur tout le jeu. La classe entière est
+transformée en vecteur \emph{one-hot} parce que le réseau a une sortie par classe : la classe 1 parmi 2 devient
+\code{[0, 1]}. L'erreur affichée est la somme sur l'epoch des $\sum_k(\text{expected}_k-\text{output}_k)^2$, soit deux fois
+la perte $\Lc$ dont les deltas sont, au signe près, les dérivées $\partial\Lc/\partial z$.
+
+\question{15}{Entraîner sur le jeu jouet : 2 neurones cachés, learning rate $0{,}5$, 40 epochs.}
+\begin{lstlisting}
+dataset = [[2.7810836, 2.550537003, 0], [1.465489372, 2.362125076, 0], [3.396561688, 4.400293529, 0],
+           [1.38807019, 1.850220317, 0], [3.06407232, 3.005305973, 0], [7.627531214, 2.759262235, 1],
+           [5.332441248, 2.088626775, 1], [6.922596716, 1.77106367, 1],
+           [8.675418651, -0.242068655, 1], [7.673756466, 3.508563011, 1]]
+seed(1)
+n_inputs = len(dataset[0]) - 1
+n_outputs = len(set(row[-1] for row in dataset))
+network = initialize_network(n_inputs, 2, n_outputs)
+train_network(network, dataset, 0.5, 40, n_outputs)
+\end{lstlisting}
+\begin{sortie}
+>epoch=0, lrate=0.500, error=6.334
+>epoch=1, lrate=0.500, error=5.477
+>epoch=2, lrate=0.500, error=4.991
+[...]
+>epoch=20, lrate=0.500, error=0.943
+[...]
+>epoch=39, lrate=0.500, error=0.281
+\end{sortie}
+\obs Le réseau 2--2--2 a $(2+1)\times2+(2+1)\times2=12$ poids. En 40 epochs de 10 exemples, il subit 400 mises à jour.
+Dans notre exécution, l'erreur décroît à chaque epoch, de $6{,}334$ à $0{,}281$ : en moyenne $0{,}028$ par exemple à la
+fin, contre $0{,}63$ au départ. L'erreur ne peut pas dépasser $2$ par exemple, soit $20$ par epoch.
+
+\sect{10}{Prédiction}
+\question{16--17}{Écrire \code{predict(network, row)} ; comparer classe attendue et classe prédite sur le jeu jouet.}
+\begin{lstlisting}
+def predict(network, row):
+    outputs = forward_propagate(network, row)
+    return outputs.index(max(outputs))                # indice de la plus grande sortie (argmax)
+
+for row in dataset:
+    print('Expected=%d, Got=%d' % (row[-1], predict(network, row)))
+\end{lstlisting}
+\obs Dans notre exécution, les dix lignes sont correctes : \code{Expected=0, Got=0} cinq fois, puis \code{Expected=1, Got=1}
+cinq fois. Pour le premier exemple, les sorties valent $0{,}850$ et $0{,}141$.
+
+\expl Le réseau a une sortie par classe, entraînée vers le vecteur one-hot : la classe prédite est l'indice de la sortie
+la plus grande. Les deux sorties sigmoid sont indépendantes et leur somme ne vaut pas $1$ ($0{,}991$ ici) : ce ne sont
+pas des probabilités, contrairement à une sortie softmax (\renvoi{C1.19}{C1:sortie}).
+
+% À VÉRIFIER : énoncé p. 3-4, Q15 et Q17 : entraînement et prédiction sur les mêmes dix exemples ; aucun jeu de test.
+\emph{Remarque sur l'énoncé.} Les dix exemples servent à l'entraînement \emph{et} à la prédiction : $10/10$ est une
+exactitude d'entraînement, qui ne dit rien de la généralisation. Il faudrait un jeu de test, absent de tout le TP.
+
+% =====================================================================
+\sect{11}{Bonus -- généralisation}
+\question{18}{Choisir l'activation couche par couche : \code{linear}, \code{relu}, \code{sigmoid}, \code{tanh} ; \code{softmax} en sortie.}
+\begin{lstlisting}
+from math import tanh, log
+
+def transfer(activation, name='sigmoid'):
+    if name == 'sigmoid':
+        return 1.0 / (1.0 + exp(-activation))
+    if name == 'tanh':
+        return tanh(activation)
+    if name == 'relu':
+        return max(0.0, activation)
+    return activation                                      # 'linear'
+
+def transfer_derivative(output, name='sigmoid'):           # toujours en fonction de la sortie
+    if name == 'sigmoid':
+        return output * (1.0 - output)
+    if name == 'tanh':
+        return 1.0 - output ** 2
+    if name == 'relu':
+        return 1.0 if output > 0 else 0.0
+    return 1.0                                             # 'linear'
+
+def softmax(activations):
+    m = max(activations)                          # on retranche le maximum : pas de dépassement
+    exps = [exp(a - m) for a in activations]
+    return [e / sum(exps) for e in exps]
+
+def forward_propagate(network, row, activations=None):
+    activations = activations or ['sigmoid'] * len(network)
+    inputs = row
+    for layer, name in zip(network, activations):
+        z = [activate(neuron['weights'], inputs) for neuron in layer]
+        outputs = softmax(z) if name == 'softmax' else [transfer(a, name) for a in z]
+        for neuron, output in zip(layer, outputs):
+            neuron['output'] = output
+        inputs = outputs
+    return inputs
+\end{lstlisting}
+\expl \code{activations} contient un nom par couche de la liste \code{network}, par exemple \code{['relu', 'softmax']} ;
+sans lui, tout reste sigmoid, comme avant. Les dérivées s'écrivent toutes avec la sortie : $a(1-a)$, $1-a^2$,
+$\1_{\{a>0\}}$ (car $a>0\iff z>0$ pour la ReLU) et $1$ (\renvoi{C2.9}{C2:derivees}). La softmax
+$\yhat_k=e^{z_k}/\sum_me^{z_m}$ ne se calcule pas neurone par neurone : il faut les pré-activations de toute la couche,
+d'où le calcul en deux temps dans \code{forward\_propagate}. Contrôle : \code{softmax([1, 2, 3])} donne
+$0{,}0900$ ; $0{,}2447$ ; $0{,}6652$, de somme $1$.
+
+\emph{Remarque sur l'énoncé.} Il demande de modifier \code{activate}. Ce n'est pas nécessaire : la somme pondérée ne dépend
+pas de l'activation. Ce sont \code{transfer} et \code{transfer\_derivative} qui changent.
+
+\question{19}{Choisir la perte : \code{'mse'} ou \code{'cross\_entropy'}.}
+\begin{lstlisting}
+def backward_propagate_error(network, expected, activations=None, loss='mse'):
+    activations = activations or ['sigmoid'] * len(network)
+    assert loss == 'cross_entropy' or activations[-1] != 'softmax'   # softmax : cross-entropy seule
+    last = len(network) - 1
+    for i in reversed(range(len(network))):
+        for j, neuron in enumerate(network[i]):
+            if i == last:
+                error = expected[j] - neuron['output']
+            else:
+                error = sum(n['weights'][j] * n['delta'] for n in network[i + 1])
+            if i == last and loss == 'cross_entropy':      # softmax ou sigmoid : delta = y - yhat
+                neuron['delta'] = error
+            else:
+                neuron['delta'] = error * transfer_derivative(neuron['output'], activations[i])
+
+def loss_value(expected, outputs, loss, output_name):
+    if loss == 'mse':
+        return sum((e - o) ** 2 for e, o in zip(expected, outputs))
+    if output_name == 'softmax':                           # cross-entropy catégorielle
+        return -sum(e * log(o + 1e-12) for e, o in zip(expected, outputs))
+    return -sum(e * log(o + 1e-12) + (1 - e) * log(1 - o + 1e-12)      # binaire, par sortie
+                for e, o in zip(expected, outputs))
+
+def train_network(network, train, l_rate, n_epoch, n_outputs, activations=None, loss='mse',
+                  regression=False, verbose=True):
+    activations = activations or ['sigmoid'] * len(network)
+    history = []
+    for epoch in range(n_epoch):
+        sum_error = 0.0
+        for row in train:
+            outputs = forward_propagate(network, row, activations)
+            if regression:
+                expected = [row[-1]]                       # cible réelle : pas de one-hot
+            else:
+                expected = [0] * n_outputs
+                expected[row[-1]] = 1
+            sum_error += loss_value(expected, outputs, loss, activations[-1])
+            backward_propagate_error(network, expected, activations, loss)
+            update_weights(network, row, l_rate)
+        history.append(sum_error)
+        if verbose:
+            print('>epoch=%d, lrate=%.3f, error=%.3f' % (epoch, l_rate, sum_error))
+    return history
+
+def predict(network, row, activations=None):
+    outputs = forward_propagate(network, row, activations)
+    return outputs.index(max(outputs))
+\end{lstlisting}
+\expl Seul le delta \textbf{de sortie} dépend de la perte ; la récurrence des couches cachées et la mise à jour ne
+changent pas (\code{update\_weights} est celle de la question 13).
+\begin{itemize}
+  \item \textbf{Sigmoid + cross-entropy binaire.} Avec $\Lc=-y\ln\yhat-(1-y)\ln(1-\yhat)$ et $\yhat=\sigma(z)$ :
+  \[
+  \dpart{\Lc}{z}=\dpart{\Lc}{\yhat}\cdot\dpart{\yhat}{z}=\frac{\yhat-y}{\yhat(1-\yhat)}\cdot\yhat(1-\yhat)=\yhat-y .
+  \]
+  La dérivée de la sigmoid se simplifie (\renvoi{C2.10}{C2:sortie}).
+  \item \textbf{Softmax + cross-entropy.} Avec $\Lc=-\sum_ky_k\ln\yhat_k$, $\dpart{\yhat_k}{z_j}=\yhat_k(\1_{\{k=j\}}-\yhat_j)$
+  et $\sum_ky_k=1$ :
+  \[
+  \dpart{\Lc}{z_j}=-\sum_k\frac{y_k}{\yhat_k}\,\yhat_k\big(\1_{\{k=j\}}-\yhat_j\big)=-y_j+\yhat_j\sum_ky_k=\yhat_j-y_j
+  \qquad(\renvoi{C2.11}{C2:softmax}).
+  \]
+\end{itemize}
+\begin{resultat}
+Dans les deux cas $\dpart{\Lc}{z_j}=\yhat_j-y_j$. Dans la convention du TP, $\delta_j=-\dpart{\Lc}{z_j}=y_j-\yhat_j$ : c'est
+\code{expected[j] - output}, \textbf{sans} le facteur \code{transfer\_derivative}. La mise à jour reste
+$w_i\gets w_i+\eta\,\delta\,x_i$.
+\end{resultat}
+% À VÉRIFIER : énoncé p. 4, Q19 : « the expression of the output delta simplifies to delta_j = yhat_j - y_j », alors que
+% la section 7 pose delta_j = (expected_j - output_j) x transfer_derivative et la section 8 w <- w + eta delta x.
+\emph{Remarque sur l'énoncé.} Il écrit « $\delta_j=\yhat_j-y_j$ ». C'est $\partial\Lc/\partial z_j$, de signe opposé au
+$\delta$ des sections 7 et 8 du même énoncé. Codé tel quel avec $w\gets w+\eta\,\delta\,x$, il ferait \emph{monter} la
+perte : il faut $y_j-\yhat_j$, ou changer le signe de la mise à jour. La perte quadratique avec une sortie softmax est
+refusée par le code : sa dérivée ne se calcule pas neurone par neurone.
+
+\textbf{Contrôle sur l'\emph{Example 2} des slides CH2} (\renvoi{C2.13}{C2:ex} ; réseau du rattrapage 05/2025, ex.~1 : deux
+couches cachées, biais nuls). Les fonctions du TP n'ont pas à être modifiées :
+\begin{lstlisting}
+example2 = [[{'weights': [0.5, 1.5, 0.0]}, {'weights': [-1.0, -2.0, 0.0]}],    # neurones 3 et 4
+            [{'weights': [1.0, 3.0, 0.0]}, {'weights': [-1.0, -4.0, 0.0]}],    # neurones 5 et 6
+            [{'weights': [1.0, -3.0, 0.0]}]]                                     # neurone 7
+forward_propagate(example2, [2, -1])
+print([round(n['output'], 4) for layer in example2 for n in layer])
+backward_propagate_error(example2, [1])                       # perte quadratique (sections 7-8)
+print([round(n['delta'], 5) for layer in example2 for n in layer])
+backward_propagate_error(example2, [1], loss='cross_entropy')          # perte des slides
+print([round(n['delta'], 5) for layer in example2 for n in layer])
+update_weights(example2, [2, -1, None], 0.1)
+print([[round(w, 4) for w in n['weights'][:-1]] for layer in example2 for n in layer])
+\end{lstlisting}
+\begin{sortie}
+[0.3775, 0.5, 0.8673, 0.0849, 0.6485]
+[0.00655, 0.02559, 0.00922, -0.01867, 0.08011]
+[0.02876, 0.11225, 0.04044, -0.08192, 0.35146]
+[[0.5058, 1.4971], [-0.9775, -2.0112], [1.0015, 3.002], [-1.0031, -4.0041], [1.0305, -2.997]]
+\end{sortie}
+Les activations sont celles des slides, à l'arrondi près ($0{,}378$ ; $0{,}5$ ; $0{,}867$ ; $0{,}085$ ; $0{,}648$). Avec la cross-entropy, les
+deltas et les nouveaux poids sont ceux des slides, à leurs arrondis près : elles affichent $\delta_4=0{,}113$,
+$w_{1,4}=-0{,}977$, $w_{5,7}=1{,}031$, pour $0{,}11225$, $-0{,}97755$, $1{,}03048$ sans arrondi intermédiaire. Avec la perte
+quadratique du TP, tous les deltas sont multipliés par $a_7(1-a_7)=0{,}2279$. Les slides n'ont pas de biais à mettre à jour.
+
+\question{20}{Comparer des configurations sur un problème binaire, un problème à 3 classes et une régression.}
+\begin{lstlisting}
+from random import gauss, shuffle
+
+def essai(data, n_hidden, n_outputs, activations, loss, l_rate, n_epoch, regression=False):
+    seed(1)                                     # mêmes poids initiaux pour chaque configuration
+    network = initialize_network(len(data[0]) - 1, n_hidden, n_outputs)
+    history = train_network(network, data, l_rate, n_epoch, n_outputs, activations, loss,
+                            regression, verbose=False)
+    outputs = [forward_propagate(network, row, activations) for row in data]
+    if regression:                                         # erreur quadratique moyenne finale
+        score = sum((o[0] - row[-1]) ** 2 for o, row in zip(outputs, data)) / len(data)
+    else:                                                  # exactitude finale
+        score = sum(o.index(max(o)) == row[-1] for o, row in zip(outputs, data)) / len(data)
+    print(activations, loss, l_rate, '%.3f %.4f %.4f' % (history[0], history[-1], score))
+    return outputs
+
+seed(2)                                              # trois classes : trois nuages de 20 points
+centers = [(0.0, 0.0), (3.0, 0.0), (1.5, 3.0)]
+data3 = [[gauss(cx, 0.6), gauss(cy, 0.6), c]
+         for c, (cx, cy) in enumerate(centers) for _ in range(20)]
+shuffle(data3)
+seed(3)                                             # régression : y = 3 x1 - 2 x2 + 0.5 + bruit
+datar = []
+for _ in range(50):
+    x1, x2 = 2 * random() - 1, 2 * random() - 1
+    datar.append([x1, x2, 3 * x1 - 2 * x2 + 0.5 + gauss(0, 0.05)])
+CE = 'cross_entropy'
+binaire = [(['sigmoid', 'sigmoid'], 'mse', 0.5), (['sigmoid', 'sigmoid'], CE, 0.5),
+           (['sigmoid', 'softmax'], CE, 0.5), (['tanh', 'softmax'], CE, 0.5),
+           (['tanh', 'softmax'], CE, 0.1), (['relu', 'softmax'], CE, 0.5),
+           (['relu', 'softmax'], CE, 0.05)]
+for acts, loss, lr in binaire:                             # 1. le jeu jouet de la question 15
+    essai(dataset, 2, 2, acts, loss, lr, 40)
+trois = [(['sigmoid', 'sigmoid'], 'mse', 0.3), (['sigmoid', 'softmax'], CE, 0.3),
+         (['tanh', 'softmax'], CE, 0.05), (['relu', 'softmax'], CE, 0.05)]
+for acts, loss, lr in trois:                               # 2. trois classes
+    essai(data3, 5, 3, acts, loss, lr, 50)
+regression = [['sigmoid', 'linear'], ['tanh', 'linear'], ['relu', 'linear'],
+              ['linear', 'linear'], ['sigmoid', 'sigmoid']]
+for acts in regression:                                    # 3. régression
+    outputs = essai(datar, 4, 1, acts, 'mse', 0.05, 100, regression=True)
+    print('   ', [(round(o[0], 2), round(row[-1], 2)) for o, row in zip(outputs, datar[:3])])
+print(round(min(row[-1] for row in datar), 2), round(max(row[-1] for row in datar), 2))
+\end{lstlisting}
+\obs Sorties de notre exécution (erreur : somme sur l'epoch des carrés ou de la cross-entropy ; score : exactitude sur le jeu
+d'entraînement en classification, erreur quadratique moyenne en régression).
+\begin{center}\footnotesize\renewcommand{\arraystretch}{1.05}\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lllllrrr@{}}
+\toprule
+Problème & Caché & Sortie & Perte & $\eta$ & Erreur, 1\textsuperscript{re} epoch & Erreur finale & Score final\\
+\midrule
+Binaire (jeu jouet) & sigmoid & sigmoid & mse & $0{,}5$ & $6{,}334$ & $0{,}2809$ & $1{,}000$\\
+2 neurones cachés & sigmoid & sigmoid & cross-entropy & $0{,}5$ & $13{,}221$ & $0{,}2647$ & $1{,}000$\\
+40 epochs & sigmoid & softmax & cross-entropy & $0{,}5$ & $5{,}119$ & $0{,}0728$ & $1{,}000$\\
+ & tanh & softmax & cross-entropy & $0{,}5$ & $5{,}028$ & $7{,}4884$ & $0{,}500$\\
+ & tanh & softmax & cross-entropy & $0{,}1$ & $6{,}855$ & $0{,}1488$ & $1{,}000$\\
+ & relu & softmax & cross-entropy & $0{,}5$ & $9{,}338$ & $7{,}6471$ & $0{,}500$\\
+ & relu & softmax & cross-entropy & $0{,}05$ & $5{,}103$ & $0{,}0549$ & $1{,}000$\\
+\midrule
+Trois classes & sigmoid & sigmoid & mse & $0{,}3$ & $52{,}168$ & $1{,}8004$ & $0{,}983$\\
+5 neurones cachés & sigmoid & softmax & cross-entropy & $0{,}3$ & $58{,}999$ & $1{,}8328$ & $0{,}983$\\
+50 epochs & tanh & softmax & cross-entropy & $0{,}05$ & $55{,}259$ & $1{,}6873$ & $0{,}983$\\
+ & relu & softmax & cross-entropy & $0{,}05$ & $40{,}187$ & $1{,}6095$ & $0{,}983$\\
+\midrule
+Régression & sigmoid & linear & mse & $0{,}05$ & $191{,}001$ & $0{,}9977$ & $0{,}0173$\\
+4 neurones cachés & tanh & linear & mse & $0{,}05$ & $177{,}218$ & $0{,}3453$ & $0{,}0053$\\
+100 epochs & relu & linear & mse & $0{,}05$ & $176{,}449$ & $0{,}2178$ & $0{,}0028$\\
+ & linear & linear & mse & $0{,}05$ & $160{,}887$ & $0{,}1860$ & $0{,}0029$\\
+ & sigmoid & sigmoid & mse & $0{,}05$ & $165{,}089$ & $103{,}6041$ & $2{,}0717$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\expl
+\begin{itemize}
+  \item \textbf{Lire le tableau.} Les erreurs de deux pertes différentes ne se comparent pas (somme de carrés d'un côté,
+  cross-entropy de l'autre) : on compare les scores. Tout est mesuré sur les exemples d'entraînement.
+  \item \textbf{Binaire.} Avec une couche cachée sigmoid, les trois configurations atteignent $1{,}000$. Avec
+  $\eta=0{,}5$, tanh et ReLU n'apprennent pas (exactitude $0{,}5$) : les entrées ne sont pas normalisées (jusqu'à $8{,}7$) et
+  le pas est trop grand. Dans notre exécution, les deux neurones tanh saturent à $\pm1$ pour tous les exemples
+  ($\sigma'\approx0$) ; les deux neurones ReLU ont $z\le0$ pour tous les exemples, donc une sortie et un gradient nuls :
+  ils sont morts (\renvoi{C2.15}{C2:relu-mort}). Le réseau rend alors la même sortie pour tous les exemples. Avec un pas
+  plus petit, les deux configurations atteignent $1{,}000$.
+  \item \textbf{Trois classes.} Les quatre configurations classent bien 59 exemples sur 60 ; le même point, tombé entre
+  deux nuages, est toujours mal classé. Softmax + cross-entropy est le couple cohérent pour des classes exclusives
+  (\renvoi{C1.19}{C1:sortie}).
+  \item \textbf{Régression.} Il faut une \textbf{sortie linéaire} : l'erreur quadratique moyenne finale ($0{,}003$ à
+  $0{,}017$) approche la variance du bruit, $0{,}05^2=0{,}0025$. Les trois premières prédictions de la configuration
+  relu--linear sont $-1{,}26$ ; $2{,}97$ ; $-3{,}76$, pour des cibles $-1{,}30$ ; $3{,}04$ ; $-3{,}77$. Le réseau tout
+  linéaire fait aussi bien, parce que la cible est une fonction affine des entrées. Avec une sortie sigmoid, l'erreur
+  plafonne très haut : la sortie reste dans $]0,1[$ alors que les cibles vont de $-3{,}77$ à $4{,}41$ (prédictions
+  $0{,}02$ ; $1{,}00$ ; $0{,}00$).
+\end{itemize}
+
+% =====================================================================
+\sect{12}{Application à un jeu réel : le Seeds Dataset}
+\question{21--22}{Écrire \code{load\_csv(filename)} ; déduire du jeu le nombre d'entrées et le nombre de classes.}
+\begin{lstlisting}
+from csv import reader
+
+def load_csv(filename):
+    dataset = []
+    with open(filename, newline='') as file:
+        for row in reader(file):
+            if row:                                        # ignore les lignes vides
+                dataset.append([float(value) for value in row])
+    classes = sorted(set(row[-1] for row in dataset))      # étiquettes d'origine, dans l'ordre
+    for row in dataset:
+        row[-1] = classes.index(row[-1])               # classe entière, numérotée à partir de 0
+    return dataset
+
+seeds = load_csv('seeds_dataset.csv')
+n_inputs = len(seeds[0]) - 1                               # toutes les colonnes sauf la classe
+n_outputs = len(set(row[-1] for row in seeds))             # nombre de classes distinctes
+print(len(seeds), n_inputs, n_outputs)
+\end{lstlisting}
+\expl \code{csv.reader} rend des chaînes : chaque champ est converti en \code{float}. La classe sert d'indice dans le
+vecteur one-hot (\code{expected[row[-1]] = 1}) : elle doit être un entier qui commence à $0$. On remplace donc chaque
+étiquette par son rang parmi les étiquettes distinctes (si le fichier code les variétés par 1, 2, 3, elles deviennent 0,
+1, 2). Le nombre d'entrées est le nombre de colonnes moins une ; le nombre de sorties est le nombre de classes distinctes.
+
+\begin{alerte}
+Le fichier \code{seeds\_dataset.csv} n'est pas dans le dossier : \textbf{aucun résultat chiffré sur le Seeds Dataset n'est
+donné ici}. Le code des questions 21 à 23 a été exécuté sur un petit fichier \emph{synthétique} de même forme, fabriqué
+pour ce contrôle (90 lignes, 7 mesures, classe 1, 2 ou 3 en dernière colonne) : cela vérifie qu'il tourne, rien de plus.
+Hypothèses sur le vrai fichier, à contrôler en l'ouvrant : séparateur virgule (sinon \code{reader(file, delimiter=...)}),
+pas de ligne d'en-tête (sinon la sauter), classe en dernière colonne. L'énoncé annonce trois variétés, donc
+\code{n\_outputs} $=3$.
+\end{alerte}
+
+\question{23}{Initialiser un réseau adapté (10 neurones cachés), l'entraîner, afficher classe attendue et classe prédite.}
+\begin{lstlisting}
+def normalize_dataset(dataset):                   # min-max, colonne par colonne (pas la classe)
+    for j in range(len(dataset[0]) - 1):
+        column = [row[j] for row in dataset]
+        low, high = min(column), max(column)
+        for row in dataset:
+            row[j] = (row[j] - low) / (high - low)
+
+normalize_dataset(seeds)
+seed(1)
+network = initialize_network(n_inputs, 10, n_outputs)
+history = train_network(network, seeds, 0.3, 500, n_outputs, verbose=False)
+for row in seeds:
+    print('Expected=%d, Got=%d' % (row[-1], predict(network, row)))
+\end{lstlisting}
+\expl Le réseau a \code{n\_inputs} entrées, 10 neurones cachés et \code{n\_outputs} sorties, soit
+$(\texttt{n\_inputs}+1)\times10+11\times\texttt{n\_outputs}$ poids. Le learning rate ($0{,}3$) et le nombre d'epochs (500)
+sont des choix à ajuster en regardant \code{history}.
+
+% À VÉRIFIER : énoncé p. 4, Q21-23 : aucune normalisation demandée, aucun jeu de test.
+\emph{Remarques sur l'énoncé.} (1) Il ne demande pas de normaliser. Or des mesures de l'ordre de la dizaine, avec des
+poids initiaux tous positifs, donnent de grandes pré-activations : les sigmoid cachées saturent, $\sigma'\approx0$, et les
+deltas s'écrasent (\renvoi{C2.14}{C2:vanishing}). Ramener chaque colonne dans $[0,1]$ évite cela ; sur le fichier
+synthétique, le réseau n'apprend à classer qu'avec cette étape. (2) Comme à la question 17, on prédit sur les exemples
+d'entraînement : il faudrait un jeu de test, ou une validation croisée.
+
+% =====================================================================
+\sect{13}{Bonus -- réseau à plusieurs couches cachées}
+\question{24}{Écrire \code{initialize\_network\_multiple\_hidden} : \code{n\_hidden} devient une liste.}
+\begin{lstlisting}
+def initialize_network_multiple_hidden(n_inputs, n_hidden, n_outputs):
+    sizes = [n_inputs] + list(n_hidden) + [n_outputs]      # tailles des couches, entrée comprise
+    return [[{'weights': [round(random(), 1) for _ in range(sizes[k] + 1)]}
+             for _ in range(sizes[k + 1])] for k in range(len(sizes) - 1)]
+
+seed(1)
+a = initialize_network(3, 2, 2)
+seed(1)
+b = initialize_network_multiple_hidden(3, [2], 2)
+print(a == b)
+print([len(layer) for layer in initialize_network_multiple_hidden(2, [3, 5, 4], 2)])
+\end{lstlisting}
+\obs \code{True}, puis \code{[3, 5, 4, 2]}. Chaque couche a autant de neurones que demandé, et chaque neurone a un poids par
+neurone de la couche précédente, plus son biais. Avec une liste à un élément, les tirages se font dans le même ordre que
+dans \code{initialize\_network} : à graine égale, les deux réseaux sont identiques. Le réseau 2--3--5--4--2 a
+$3\times3+4\times5+6\times4+5\times2=63$ poids.
+
+\question{25}{Vérifier que \code{forward\_propagate} et \code{backward\_propagate\_error} marchent sans modification ; justifier.}
+\begin{lstlisting}
+seed(1)
+network = initialize_network_multiple_hidden(2, [3, 2], 2)             # deux couches cachées
+history = train_network(network, dataset, 0.5, 200, 2, verbose=False)  # jeu jouet de la question 15
+print(round(history[0], 3), round(history[-1], 3),
+      sum(predict(network, row) == row[-1] for row in dataset))
+\end{lstlisting}
+\obs \code{6.491 0.1 10} : sur le réseau 2--3--2--2, l'erreur passe de $6{,}491$ à $0{,}100$ en 200 epochs et les dix exemples
+du jeu jouet sont bien classés. Rien n'a été modifié dans les fonctions.
+
+\expl Aucune des deux fonctions ne suppose qu'il y a deux couches.
+\begin{itemize}
+  \item \code{forward\_propagate} parcourt \code{for layer in network} : elle traite autant de couches qu'il y en a, les
+  sorties de l'une devenant les entrées de la suivante.
+  \item \code{backward\_propagate\_error} parcourt les couches à l'envers et ne distingue que deux cas : la dernière couche
+  (écart à la cible) et les autres. Pour une couche cachée, la formule n'utilise que la couche \code{i + 1}, déjà
+  traitée : c'est la récurrence $\delta_j=(\sum_kw_{kj}\delta_k)\,\sigma'$, valable à toute profondeur
+  (\renvoi{C2.5}{C2:bp}, \renvoi{C2.7}{C2:scalaire}).
+  \item \code{update\_weights} prend pour entrées la ligne de données en première couche et les sorties de la couche
+  \code{i - 1} ensuite : elle est générale aussi.
+\end{itemize}
+Le contrôle sur l'\emph{Example 2} (question 19) le confirme : ce réseau a deux couches cachées.
+
+% =====================================================================
+\partie{Réponses aux questions de cours de la fiche de rappels}
+
+{\small Même ordre que dans \code{td/Lab2\_backpropagation.pdf}.
+\begin{enumerate}[leftmargin=*,itemsep=1pt]
+  \item \textbf{Structure de données.} Le réseau est une liste de couches, une couche une liste de neurones, un neurone un
+        dictionnaire. La clé \code{'weights'} contient les poids, biais en dernier ; s'y ajoutent \code{'output'} et
+        \code{'delta'}. La couche d'entrée n'y figure pas : elle n'a ni poids ni calcul.
+  \item \textbf{Nombre de poids.} $(n_{\text{in}}+1)\,n_{\text{hid}}+(n_{\text{hid}}+1)\,n_{\text{out}}$ : chaque neurone a
+        un poids par entrée, plus un biais. Pour 3--2--2 : $4\times2+3\times2=14$.
+  \item \textbf{\code{activate} et \code{transfer}.} \code{activate} calcule la pré-activation $z=\sum_iw_ix_i+b$ ;
+        \code{transfer} lui applique la sigmoid et donne l'activation $a=\sigma(z)\in\,]0,1[$, la sortie du neurone.
+  \item \textbf{Stocker \code{'output'}.} La passe arrière réutilise la sortie de chaque neurone : pour sa dérivée
+        $a(1-a)$, et comme entrée dans la mise à jour des poids de la couche suivante. La stocker évite de refaire la
+        passe avant.
+  \item \textbf{Dérivée de la sigmoid.} $\sigma'(z)=\sigma(z)(1-\sigma(z))$ : avec $a=\sigma(z)$ déjà calculé, c'est
+        $a(1-a)$, d'où \code{return output * (1.0 - output)}. Elle vaut au plus $0{,}25$ (pour $a=0{,}5$) et tend vers $0$
+        quand le neurone sature.
+  \item \textbf{Deltas du TP.} Sortie : $\delta_j=(\text{expected}_j-\text{output}_j)\,\sigma'(\text{output}_j)$ ; caché :
+        $\delta_j=(\sum_kw_{kj}\delta_k)\,\sigma'(\text{output}_j)$, somme sur la couche suivante. Ce sont les
+        $-\partial\Lc/\partial z_j$ de la perte quadratique $\Lc=\frac12\sum_j(\text{expected}_j-\text{output}_j)^2$ avec des
+        sorties sigmoid.
+  \item \textbf{De la sortie vers l'entrée.} Le delta d'un neurone caché se calcule avec ceux de la couche suivante :
+        on commence donc par la sortie, seul endroit où l'erreur est connue directement. On les stocke parce qu'ils
+        servent deux fois : à la couche précédente, puis à la mise à jour.
+  \item \textbf{Mise à jour.} $w_i\gets w_i+\eta\,\delta\,x_i$ et $w_{\text{bias}}\gets w_{\text{bias}}+\eta\,\delta$, où
+        $x_i$ est l'entrée du neurone. Comme $\delta=-\partial\Lc/\partial z$, on a $\partial\Lc/\partial w_i=-\delta\,x_i$ :
+        c'est bien $w_i-\eta\,\partial\Lc/\partial w_i$. Avec $\delta=\partial\Lc/\partial z$ (annale 2025--2026), le signe
+        serait « $-$ ».
+  \item \textbf{Fréquence des mises à jour.} Après chaque exemple : SGD pur, batch de taille 1 (10 mises à jour par
+        epoch sur le jeu jouet). La descente \emph{batch} en ferait une par epoch ; le mini-batch, une par paquet.
+  \item \textbf{Tous les deltas avant les poids.} Le delta d'un neurone caché utilise les poids de la couche suivante.
+        Le gradient doit être pris aux poids \emph{courants} : modifier ces poids avant de calculer les deltas en amont
+        mélangerait deux jeux de poids.
+  \item \textbf{Encodage et prédiction.} La classe $c$ devient un vecteur one-hot : $1$ en position $c$, $0$ ailleurs, une
+        composante par neurone de sortie. \code{predict} fait une passe avant et renvoie l'indice de la plus grande sortie
+        (argmax).
+  \item \textbf{Initialisation aléatoire.} Si tous les poids d'une couche étaient égaux, ses neurones auraient les mêmes
+        sorties, les mêmes deltas et les mêmes mises à jour : ils resteraient identiques, comme un seul neurone
+        (argument standard, hors slides). Le tirage aléatoire brise cette symétrie (slides CH2 p.~6 : $w_0\sim\mathcal N(0,\sigma^2)$).
+  \item \textbf{Cross-entropy.} Pour sigmoid ou softmax avec la cross-entropy, $\partial\Lc/\partial z_j=\yhat_j-y_j$ : la
+        dérivée de l'activation se simplifie. Dans le code, le delta de sortie devient \code{expected[j] - output}, sans
+        \code{transfer\_derivative} ; le reste est inchangé.
+  \item \textbf{Plusieurs couches cachées.} La passe avant boucle sur toutes les couches ; la passe arrière les parcourt à
+        l'envers et n'utilise, pour une couche cachée, que la couche suivante : rien ne dépend du nombre de couches.
+  \item \textbf{Sortie et perte.} Binaire : sortie sigmoid et binary cross-entropy. Trois classes : softmax et
+        cross-entropy, labels one-hot. Régression : sortie linéaire et perte quadratique (une sigmoid reste dans $]0,1[$).
+\end{enumerate}}
+
+\end{document}

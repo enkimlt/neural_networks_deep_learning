@@ -27,29 +27,29 @@ L'examen de cette année n'a pas de QCM : chaque question est traitée comme une
 une justification courte.
 
 \qcm{1}{Que calcule un neurone d'un réseau feedforward ?}{B}{une somme pondérée de ses entrées, suivie d'une fonction d'activation.}
-Le neurone calcule $z=w\T x+b$ puis $a=\sigma(z)$ (\renvoi{C1.1}{C1:neurone}). Il ne tire rien au hasard, ne prend pas un maximum et ne calcule
+Le neurone calcule $z=w\T x+b$ puis $a=\sigma(z)$ (\renvoi{C1.2}{C1:neurone}). Il ne tire rien au hasard, ne prend pas un maximum et ne calcule
 aucune dérivée : les dérivées sont l'affaire de la rétropropagation.
 
 \qcm{2}{Nombre de paramètres d'une couche Dense à $n_{in}$ entrées et $n_{out}$ sorties.}{B}{$n_{in}\,n_{out}+n_{out}$.}
 Chaque neurone de sortie a un poids par entrée, soit $n_{in}\,n_{out}$ poids, plus un biais par neurone, soit $n_{out}$ biais
-(\renvoi{C1.21}{C1:params}). La proposition D, $n_{in}(n_{out}+1)=n_{in}n_{out}+n_{in}$, compte un biais par entrée : elle est fausse.
+(\renvoi{C1.28}{C1:params}). La proposition D, $n_{in}(n_{out}+1)=n_{in}n_{out}+n_{in}$, compte un biais par entrée : elle est fausse.
 
 \qcm{3}{Que contient une couche Flatten de Keras ?}{B}{aucun paramètre entraînable.}
-Flatten ne fait que réarranger le tenseur d'entrée en un vecteur de taille égale au produit des dimensions (\renvoi{C1.21}{C1:params}). Elle
+Flatten ne fait que réarranger le tenseur d'entrée en un vecteur de taille égale au produit des dimensions (\renvoi{C1.28}{C1:params}). Elle
 n'apprend rien.
 
 \qcm{4}{Pourquoi utilise-t-on surtout ReLU ?}{B}{elle réduit le vanishing gradient mieux que la sigmoid.}
 La dérivée de la sigmoid vaut au plus $\frac14$ et tend vers 0 dès que $|z|$ est grand : multipliée de couche en couche, elle
-écrase le gradient. La dérivée de ReLU vaut $1$ pour $z>0$ (\renvoi{C1.12}{C1:vanishing}). ReLU n'empêche pas l'overfitting, sa sortie n'est pas
+écrase le gradient. La dérivée de ReLU vaut $1$ pour $z>0$ (\renvoi{C1.15}{C1:vanishing}). ReLU n'empêche pas l'overfitting, sa sortie n'est pas
 bornée, et elle est plus rapide à calculer, pas plus lente.
 
 \qcm{5}{Pour quelle tâche la sigmoid est-elle la plus adaptée ?}{B}{la classification binaire.}
 La sigmoid envoie $z$ dans $]0,1[$ : la sortie se lit comme $\mathbb P(y=1\mid x)$. Pour plusieurs classes exclusives on prend
-softmax, pour une régression une sortie linéaire (\renvoi{C1.15}{C1:sortie}).
+softmax, pour une régression une sortie linéaire (\renvoi{C1.19}{C1:sortie}).
 
 \qcm{6}{Quelle activation pour la couche de sortie d'une régression dans Keras ?}{B}{\code{linear}.}
 La cible est un réel quelconque : la sortie ne doit pas être bornée. Softmax et sigmoid donnent des valeurs dans $]0,1[$, tanh
-dans $]-1,1[$ (\renvoi{C1.15}{C1:sortie}).
+dans $]-1,1[$ (\renvoi{C1.19}{C1:sortie}).
 
 \qcm{7}{Que réduit principalement le dropout ?}{B}{l'overfitting.}
 En désactivant au hasard des neurones à chaque itération d'entraînement, le dropout empêche les neurones de se co-adapter
@@ -69,12 +69,12 @@ Le gradient est estimé sur un mini-batch $\Bc$ avec $1<|\Bc|<N$ (\renvoi{C3.24}
 jeu de données, c'est la descente de gradient batch. Les données de validation ne servent jamais aux mises à jour.
 
 \qcm{11}{Quel est le but principal de la rétropropagation ?}{B}{calculer les gradients de la perte par rapport aux paramètres.}
-La rétropropagation applique la règle de la chaîne de la sortie vers l'entrée pour obtenir $\nabla_\theta\Lc$ (\renvoi{C2.6}{C2:bp}). Elle
+La rétropropagation applique la règle de la chaîne de la sortie vers l'entrée pour obtenir $\nabla_\theta\Lc$ (\renvoi{C2.5}{C2:bp}). Elle
 ne met pas à jour les poids elle-même : c'est l'optimiseur qui utilise ces gradients.
 
 \qcm{12}{Configuration cohérente pour des classes mutuellement exclusives avec labels one-hot.}{C}{softmax + \code{categorical\_crossentropy} + labels one-hot.}
 Softmax donne une distribution de probabilité sur les classes. \code{categorical\_crossentropy} attend des labels one-hot ;
-\code{sparse\_categorical\_crossentropy} attend des labels entiers, ce qui écarte A (\renvoi{C1.15}{C1:sortie}). La sigmoid avec
+\code{sparse\_categorical\_crossentropy} attend des labels entiers, ce qui écarte A (\renvoi{C1.19}{C1:sortie}). La sigmoid avec
 \code{binary\_crossentropy} traite chaque classe indépendamment (multi-label), et linéaire + MSE est une configuration de
 régression.
 
@@ -84,7 +84,7 @@ zéro. Celui de la pénalité L2 est $\lambda\theta$ : il rétrécit chaque poid
 (\renvoi{C3.15}{C3:L1-L2}). La proposition A inverse les deux.
 
 \qcm{14}{Dans la rétropropagation standard, que vaut le terme d'erreur $\delta^{(l)}$ ?}{B}{$(W^{(l+1)})\T\delta^{(l+1)}\had f'(z^{(l)})$.}
-C'est la récurrence de la rétropropagation (\renvoi{C2.6}{C2:bp}) : on ramène le delta de la couche suivante par la transposée de la matrice
+C'est la récurrence de la rétropropagation (\renvoi{C2.5}{C2:bp}) : on ramène le delta de la couche suivante par la transposée de la matrice
 de poids, puis on multiplie terme à terme par la dérivée de l'activation. Le delta dépend donc de la dérivée de l'activation et
 ne se limite pas à la dernière couche.
 
@@ -114,10 +114,10 @@ model = models.Sequential([
 \question{}{Donner les formes de sortie, le nombre de paramètres de chaque couche et le total (9 entiers), chaque neurone ayant un biais.}
 
 \emph{Flatten.} La couche aplatit l'image $32\times32\times3$ en un vecteur de taille $32\times32\times3=3072$. Elle n'a aucun
-paramètre (\renvoi{C1.21}{C1:params}).
+paramètre (\renvoi{C1.28}{C1:params}).
 
 \emph{Couches Dense.} Une couche Dense à $n_{in}$ entrées et $n_{out}$ neurones a $n_{in}\,n_{out}$ poids et $n_{out}$ biais
-(\renvoi{C1.21}{C1:params}) :
+(\renvoi{C1.28}{C1:params}) :
 \begin{align*}
 \text{\code{dense\_24}}&:\quad3072\times32+32=98\,304+32=98\,336,\\
 \text{\code{dense\_25}}&:\quad32\times8+8=264,\\
@@ -164,11 +164,11 @@ d'être des couches de convolution (\renvoi{C4.1}{C4:cout-dense}).
 \textbf{Notations.} On numérote les neurones de haut en bas. $X^{(0)}_1=1$, $X^{(0)}_2=-2$ sont les entrées ;
 $z^{(\ell)}_j$ et $X^{(\ell)}_j=g(z^{(\ell)}_j)$ la pré-activation et l'activation du neurone $j$ de la couche $\ell$ ;
 $W^{(\ell)}_{jk}$ le poids de la flèche qui va du neurone $j$ de la couche $\ell-1$ au neurone $k$ de la couche $\ell$ ; $\yhat=X^{(3)}$ ;
-$y=1$.
+$y=1$. $\Delta=\partial L/\partial z$ est de signe opposé au $\delta$ de l'Example 2 des slides CH2 (\renvoi{C2.8}{C2:conventions}).
 
 \question{1}{Calculer toutes les activations, la sortie $\yhat$ et la perte $L$.}
 
-Chaque neurone calcule $z=\sum_iw_i\,X_i^{\text{(prev)}}$ puis $X=g(z)$ (\renvoi{C2.3}{C2:forward}).
+Chaque neurone calcule $z=\sum_iw_i\,X_i^{\text{(prev)}}$ puis $X=g(z)$ (\renvoi{C2.2}{C2:forward}).
 
 \emph{Couche 1 (sigmoid, $g(z)=\frac1{1+e^{-z}}$).}
 \begin{align*}
@@ -268,7 +268,7 @@ $\Delta^{(3)}=0$ ; \quad $\Delta^{(2)}_1=\Delta^{(2)}_2=0$ ; \quad $\Delta^{(1)}
 \end{resultat}
 
 \begin{center}
-\begin{tikzpicture}[x=3.2cm,y=2.1cm]
+\begin{tikzpicture}[x=3.2cm,y=1.55cm]
   \node[neur] (x1) at (0,1) {$X=1$};
   \node[neur] (x2) at (0,0) {$X=-2$};
   \node[neur] (a1) at (1,1) {$0{,}7311$};
@@ -292,18 +292,17 @@ $\Delta^{(3)}=0$ ; \quad $\Delta^{(2)}_1=\Delta^{(2)}_2=0$ ; \quad $\Delta^{(1)}
   \node[dl,below=1pt of b2] {$\Delta=0$};
   \node[dl,above=1pt of o]  {$\Delta=0$};
   \node[right=2pt of o,font=\small] {$L=0{,}5$};
-  \node[act] at (1,-0.72) {sigmoid};
-  \node[act] at (2,-0.72) {tanh};
-  \node[act] at (3,-0.72) {ReLU};
+  \node[act] at (1,-0.85) {sigmoid};
+  \node[act] at (2,-0.85) {tanh};
+  \node[act] at (3,-0.85) {ReLU};
 \end{tikzpicture}
 
 {\small Schéma complété : activations dans les neurones, $\Delta$ en rouge.}
 \end{center}
 
-\emph{Interprétation.} Le neurone de sortie ReLU reçoit une pré-activation négative : sa sortie et sa dérivée sont nulles. Aucun
-gradient ne remonte, tous les $\Delta$ sont nuls, donc tous les gradients $\partial L/\partial w=\Delta\cdot X$ le sont aussi :
-pour cet exemple la descente de gradient ne modifierait aucun poids, alors que la perte ($0{,}5$) n'est pas nulle. C'est le
-cas du neurone ReLU éteint (\renvoi{C2.13}{C2:relu-mort}) ; s'il l'était pour tous les exemples, on parlerait de neurone ReLU « mort » (\emph{dying ReLU}).
+\emph{Interprétation.} La sortie ReLU a $z<0$ : sa dérivée est nulle, aucun gradient ne remonte, et la descente de
+gradient ne modifierait aucun poids alors que la perte ($0{,}5$) n'est pas nulle. C'est un neurone ReLU éteint
+(\renvoi{C2.15}{C2:relu-mort}), « mort » (\emph{dying ReLU}) s'il l'était pour tous les exemples.
 \end{exo}
 
 \end{document}

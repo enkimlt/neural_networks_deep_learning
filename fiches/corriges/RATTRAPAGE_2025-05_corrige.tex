@@ -15,85 +15,84 @@
 
 \textit{Énoncé : \code{exercices/RATTRAPAGE\_2025-05\_DL.pdf} (1 h, calculatrice recommandée). À lire après avoir cherché.
 Les renvois de la forme « C2.6 » désignent l'énoncé n°6 de la fiche de cours C2 ; « M2.3 » la méthode n°3 de la fiche M2.
-Notation des fiches : $z$ pré-activation, $a$ activation, $\delta=\partial L/\partial z$.}
+L'exercice 1 est traité dans les slides CH2 (« Example 2 ») : le corrigé suit leur notation et leur convention de signe.}
 
 % =====================================================================
 \begin{exo}[Propagation avant et rétropropagation (8,5 points)]
 
 \begin{alerte}
 \begin{itemize}
-  \item \textbf{Lecture des poids.} Chaque poids est écrit près du neurone d'où part sa flèche. Depuis l'entrée du haut ($x_1=2$) :
-  $0{,}5$ vers le neurone du haut et $-1$ vers celui du bas. Depuis l'entrée du bas ($x_2=-1$) : $1{,}5$ vers le neurone du haut et
-  $-2$ vers celui du bas. De même entre les deux couches cachées ($1$ et $-1$ depuis le neurone du haut, $3$ et $-4$ depuis celui
-  du bas), puis $1$ et $-3$ vers la sortie.
-  % À VÉRIFIER : attribution des poids diagonaux (-1 et 1,5 ; -1 et 3), lue d'après la position des étiquettes sur le schéma.
-  \item \textbf{Perte.} L'énoncé ne donne pas la fonction de perte. On prend l'erreur quadratique de l'examen 2025--2026,
-  $L=\frac12(\yhat-y)^2$, et on l'écrit sur la copie.
+  \item \textbf{C'est l'« Example 2 » du cours} (slides CH2, p.~49--64) : même réseau, mêmes poids, même entrée, même cible.
+  On reprend sa numérotation : entrées $1$ et $2$ (valeurs $2$ et $-1$), neurones cachés $h_3,h_4$ puis $h_5,h_6$, sortie
+  $y_7$ ; $a_k$ est l'activation du neurone $k$ et $w_{j,k}$ le poids de la flèche $j\to k$.
+  \item \textbf{Lecture des poids} (slides CH2, p.~50) : chaque poids est écrit près du neurone d'où part sa flèche.
+  $w_{1,3}=0{,}5$, $w_{1,4}=-1$, $w_{2,3}=1{,}5$, $w_{2,4}=-2$ ; $w_{3,5}=1$, $w_{3,6}=-1$, $w_{4,5}=3$, $w_{4,6}=-4$ ;
+  $w_{5,7}=1$, $w_{6,7}=-3$.
+  \item \textbf{Perte et définition du delta.} L'énoncé ne les donne pas. On suit les règles du cours (slides CH2, p.~56) :
+  perte \emph{binary cross-entropy} $\Lc(y,a)=-\bigl(y\ln a+(1-y)\ln(1-a)\bigr)$, delta de sortie $\delta_7=y-a_7$, puis
+  $\delta_j=a_j(1-a_j)\sum_k w_{j,k}\,\delta_k$. Dans cette convention, $\delta=-\partial\Lc/\partial z$ : c'est l'opposé du
+  $\Delta=\partial L/\partial z$ de l'examen 2025--2026 (\renvoi{C2.8}{C2:conventions} ; exemple \renvoi{C2.13}{C2:ex}).
+  On écrit la convention choisie sur la copie.
   \item Il n'y a pas de biais (« no intercept ») et toutes les activations sont des sigmoid, sortie comprise.
 \end{itemize}
 \end{alerte}
 
-\textbf{Notations.} Entrées $x_1=2$, $x_2=-1$ ; première couche cachée $a_1,a_2$ (haut, bas) ; deuxième couche cachée $b_1,b_2$ ;
-sortie $\yhat$ ; cible $y=1$. Pour chaque neurone, $z$ désigne la somme pondérée de ses entrées et $a=\sigma(z)$ avec
-$\sigma(z)=\dfrac1{1+e^{-z}}$.
-
 \question{1}{Propager l'entrée vers l'avant et remplir chaque cellule avec l'activation du neurone.}
 
-L'expression utilisée pour chaque neurone est (\renvoi{C2.3}{C2:forward})
-\[z=\sum_i w_i\,a_i^{\text{(couche précédente)}},\qquad a=\sigma(z)=\frac1{1+e^{-z}}.\]
+L'expression utilisée pour chaque neurone est (slides CH2, p.~50 ; \renvoi{C2.2}{C2:forward})
+\[a_k=g\Bigl(\sum_j w_{j,k}\,a_j\Bigr),\qquad g(x)=\frac1{1+e^{-x}}.\]
 
 \emph{Première couche cachée.}
 \begin{align*}
-z_{a_1}&=0{,}5\times2+1{,}5\times(-1)=-0{,}5, & a_1&=\sigma(-0{,}5)=0{,}3775,\\
-z_{a_2}&=(-1)\times2+(-2)\times(-1)=0, & a_2&=\sigma(0)=0{,}5.
+a_3&=g\bigl(0{,}5\times2+1{,}5\times(-1)\bigr)=g(-0{,}5)=0{,}3775,\\
+a_4&=g\bigl((-1)\times2+(-2)\times(-1)\bigr)=g(0)=0{,}5.
 \end{align*}
 
 \emph{Deuxième couche cachée.}
 \begin{align*}
-z_{b_1}&=1\times0{,}3775+3\times0{,}5=1{,}8775, & b_1&=\sigma(1{,}8775)=0{,}8673,\\
-z_{b_2}&=(-1)\times0{,}3775+(-4)\times0{,}5=-2{,}3775, & b_2&=\sigma(-2{,}3775)=0{,}0849.
+a_5&=g\bigl(1\times0{,}3775+3\times0{,}5\bigr)=g(1{,}8775)=0{,}8673,\\
+a_6&=g\bigl((-1)\times0{,}3775+(-4)\times0{,}5\bigr)=g(-2{,}3775)=0{,}0849.
 \end{align*}
 
 \emph{Sortie.}
-\[z_{o}=1\times0{,}8673+(-3)\times0{,}0849=0{,}6126,\qquad\yhat=\sigma(0{,}6126)=0{,}6485.\]
-
-La perte vaut $L=\frac12(\yhat-y)^2=\frac12(0{,}6485-1)^2=0{,}0618$.
+\[a_7=g\bigl(1\times0{,}8673+(-3)\times0{,}0849\bigr)=g(0{,}6126)=0{,}6485.\]
 
 \begin{resultat}
-$a_1=0{,}3775$, $a_2=0{,}5$ ; \quad $b_1=0{,}8673$, $b_2=0{,}0849$ ; \quad $\yhat=0{,}6485$ \quad($L=0{,}0618$).
+$a_3=0{,}3775$, $a_4=0{,}5$ ; \quad $a_5=0{,}8673$, $a_6=0{,}0849$ ; \quad $a_7=\yhat=0{,}6485$.\\
+Les slides arrondissent à trois décimales : $0{,}378$ ; $0{,}5$ ; $0{,}867$ ; $0{,}085$ ; $0{,}648$.
 \end{resultat}
 
 \question{2}{Calculer le delta du dernier neurone et le rétropropager à tous les neurones.}
 
-On note $\delta=\partial L/\partial z$ le delta d'un neurone (\renvoi{C2.5}{C2:delta}). Pour une sigmoid, $\sigma'(z)=a(1-a)$ (\renvoi{C2.8}{C2:derivees}) :
-la dérivée se calcule avec l'activation déjà obtenue.
+Pour une sigmoid, $g'(z)=a(1-a)$ (\renvoi{C2.9}{C2:derivees}) : la dérivée se calcule avec l'activation déjà obtenue.
 
-\emph{Neurone de sortie.} Par la règle de la chaîne (\renvoi{C2.9}{C2:sortie}),
+\emph{Neurone de sortie.} Avec la cross-entropy et une sortie sigmoid, la règle de la chaîne donne
+(\renvoi{C2.10}{C2:sortie})
 \begin{align*}
-\delta_o&=\dpart{L}{\yhat}\cdot\dpart{\yhat}{z_o}=(\yhat-y)\,\yhat\,(1-\yhat)\\
-&=(0{,}6485-1)\times0{,}6485\times(1-0{,}6485)\\
-&=(-0{,}3515)\times0{,}2279=-0{,}0801.
+\dpart{\Lc}{z_7}&=\dpart{\Lc}{a_7}\cdot\dpart{a_7}{z_7}=\frac{a_7-y}{a_7(1-a_7)}\cdot a_7(1-a_7)=a_7-y,
+\end{align*}
+donc, avec la convention du cours $\delta=-\partial\Lc/\partial z$,
+\[\delta_7=y-a_7=1-0{,}6485=0{,}3515.\]
+
+\emph{Deuxième couche cachée.} Chaque neurone n'alimente que la sortie. Son delta est le delta de la sortie, multiplié par
+le poids de la flèche qui les relie, puis par la dérivée de sa propre activation (\renvoi{C2.7}{C2:scalaire}) :
+\begin{align*}
+\delta_5&=a_5(1-a_5)\cdot w_{5,7}\cdot\delta_7=0{,}11507\times1\times0{,}35146=0{,}04044,\\
+\delta_6&=a_6(1-a_6)\cdot w_{6,7}\cdot\delta_7=0{,}07769\times(-3)\times0{,}35146=-0{,}08192.
 \end{align*}
 
-\emph{Deuxième couche cachée.} Chaque neurone n'alimente que la sortie. Son delta est le delta de la sortie, multiplié par le
-poids de la flèche qui les relie, puis par la dérivée de sa propre activation (\renvoi{C2.7}{C2:scalaire}) :
+\emph{Première couche cachée.} Chaque neurone alimente $h_5$ et $h_6$ : on somme les deux contributions, chacune pondérée
+par le poids de la flèche \emph{sortante}, puis on multiplie par $a(1-a)$ :
 \begin{align*}
-\delta_{b_1}&=\delta_o\times1\times b_1(1-b_1)=(-0{,}0801)\times1\times0{,}1151=-0{,}00922,\\
-\delta_{b_2}&=\delta_o\times(-3)\times b_2(1-b_2)=(-0{,}0801)\times(-3)\times0{,}0777=0{,}01867.
-\end{align*}
-
-\emph{Première couche cachée.} Chaque neurone alimente $b_1$ et $b_2$ : on somme les deux contributions, chacune pondérée par
-le poids de la flèche \emph{sortante}, puis on multiplie par $a(1-a)$ :
-\begin{align*}
-\delta_{a_1}&=\bigl(\delta_{b_1}\times1+\delta_{b_2}\times(-1)\bigr)\,a_1(1-a_1)\\
-&=(-0{,}00922-0{,}01867)\times0{,}2350=-0{,}00655,\\[2pt]
-\delta_{a_2}&=\bigl(\delta_{b_1}\times3+\delta_{b_2}\times(-4)\bigr)\,a_2(1-a_2)\\
-&=(-0{,}02765-0{,}07469)\times0{,}25=-0{,}02559.
+\delta_3&=a_3(1-a_3)\,\bigl(w_{3,5}\,\delta_5+w_{3,6}\,\delta_6\bigr)\\
+&=0{,}2350\times\bigl(1\times0{,}04044+(-1)\times(-0{,}08192)\bigr)=0{,}2350\times0{,}12236=0{,}02876,\\[2pt]
+\delta_4&=a_4(1-a_4)\,\bigl(w_{4,5}\,\delta_5+w_{4,6}\,\delta_6\bigr)\\
+&=0{,}25\times\bigl(3\times0{,}04044+(-4)\times(-0{,}08192)\bigr)=0{,}25\times0{,}44900=0{,}1123.
 \end{align*}
 
 \begin{resultat}
-$\delta_o=-0{,}0801$ ; \quad $\delta_{b_1}=-0{,}00922$, $\delta_{b_2}=0{,}01867$ ; \quad
-$\delta_{a_1}=-0{,}00655$, $\delta_{a_2}=-0{,}02559$.
+$\delta_7=0{,}3515$ ; \quad $\delta_5=0{,}0404$, $\delta_6=-0{,}0819$ ; \quad $\delta_3=0{,}0288$, $\delta_4=0{,}1123$.\\
+Valeurs des slides (arrondies) : $0{,}352$ ; $0{,}041$ ; $-0{,}082$ ; $0{,}029$ ; $0{,}113$.
 \end{resultat}
 
 \begin{center}
@@ -115,19 +114,26 @@ $\delta_{a_1}=-0{,}00655$, $\delta_{a_2}=-0{,}02559$.
   \draw[fl] (a2)--node[pd,pos=0.5,below]{$-4$}(b2);
   \draw[fl] (b1)--node[pd,pos=0.5,above]{$1$}(o);
   \draw[fl] (b2)--node[pd,pos=0.5,below]{$-3$}(o);
-  \node[dl,above=1pt of a1] {$\delta=-0{,}00655$};
-  \node[dl,below=1pt of a2] {$\delta=-0{,}02559$};
-  \node[dl,above=1pt of b1] {$\delta=-0{,}00922$};
-  \node[dl,below=1pt of b2] {$\delta=0{,}01867$};
-  \node[dl,above=1pt of o]  {$\delta=-0{,}0801$};
+  \node[dl,above=1pt of a1] {$h_3$ : $\delta=0{,}0288$};
+  \node[dl,below=1pt of a2] {$h_4$ : $\delta=0{,}1123$};
+  \node[dl,above=1pt of b1] {$h_5$ : $\delta=0{,}0404$};
+  \node[dl,below=1pt of b2] {$h_6$ : $\delta=-0{,}0819$};
+  \node[dl,above=1pt of o]  {$y_7$ : $\delta=0{,}3515$};
 \end{tikzpicture}
 
 {\small Réseau complété : activations dans les cellules, deltas en rouge (l'énoncé les demande au-dessus des cellules ; ceux de la rangée du bas sont placés dessous pour rester lisibles).}
 \end{center}
 
-\emph{Remarque sur l'énoncé.} Si le cours attendait une perte \emph{binary cross-entropy} avec la sortie sigmoid, le delta de
-sortie serait $\delta_o=\yhat-y=-0{,}3515$ (\renvoi{C2.9}{C2:sortie}) et la même propagation donnerait $\delta_{b_1}=-0{,}0404$,
-$\delta_{b_2}=0{,}0819$, $\delta_{a_1}=-0{,}0288$, $\delta_{a_2}=-0{,}1123$. La propagation avant est inchangée.
+\emph{Pour aller au bout (slides CH2, p.~63--64 ; non demandé ici).} Mise à jour $w_{i,j}\leftarrow w_{i,j}+\alpha\,a_i\,\delta_j$
+avec $\alpha=0{,}1$ : $w_{1,3}=0{,}5+0{,}1\times2\times0{,}0288=0{,}506$ ; de même $w_{1,4}=-0{,}977$, $w_{2,3}=1{,}497$,
+$w_{2,4}=-2{,}011$, $w_{3,5}=1{,}002$, $w_{3,6}=-1{,}003$, $w_{4,5}=3{,}002$, $w_{4,6}=-4{,}004$, $w_{5,7}=1{,}031$,
+$w_{6,7}=-2{,}997$.
+
+\emph{Remarque sur les conventions.} Avec la définition de l'examen 2025--2026, $\Delta=\partial L/\partial z$, tous les
+signes s'inversent ($\Delta_7=a_7-y=-0{,}3515$, etc.) et la mise à jour s'écrit $w\leftarrow w-\eta\,\Delta_j\,a_i$ : les
+nouveaux poids sont les mêmes. Si l'énoncé imposait l'erreur quadratique $\frac12(\yhat-y)^2$ avec la sortie sigmoid, le
+delta de sortie porterait en plus le facteur $a_7(1-a_7)=0{,}2279$, soit $|\delta_7|=0{,}0801$, et tous les autres deltas
+seraient multipliés par ce même facteur.
 \end{exo}
 
 % =====================================================================
@@ -147,13 +153,16 @@ model = keras.Sequential([
 
 \question{}{Compléter les formes de sortie et les nombres de paramètres (15 entiers), tous les neurones ayant un biais.}
 
+C'est le CNN de la partie 4 du Lab~4 (CONV -- POOL -- CONV -- POOL -- FC -- FC), ici avec \code{padding='same'} et d'autres
+nombres de filtres.
+
 On applique trois règles.
 \begin{itemize}
-  \item \code{Conv2D} avec $F$ filtres $K\times K$ sur $C_{\text{in}}$ canaux : $(K\cdot K\cdot C_{\text{in}}+1)\,F$ paramètres (\renvoi{C4.8}{C4:params}).
-  Avec \code{padding='same'} et un stride de 1, la hauteur et la largeur sont conservées (\renvoi{C4.6}{C4:padding}) ; la profondeur devient $F$.
-  \item \code{MaxPooling2D(2, strides=2)} : aucun paramètre, hauteur et largeur divisées par 2, profondeur inchangée (\renvoi{C4.13}{C4:pool-taille}).
+  \item \code{Conv2D} avec $K$ filtres $F\times F$ sur $C_{\text{in}}$ canaux : $(F\cdot F\cdot C_{\text{in}}+1)\,K$ paramètres (\renvoi{C4.10}{C4:params}).
+  Avec \code{padding='same'} et un stride de 1, la hauteur et la largeur sont conservées (\renvoi{C4.8}{C4:padding}) ; la profondeur devient $K$.
+  \item \code{MaxPooling2D(2, strides=2)} : aucun paramètre, hauteur et largeur divisées par 2, profondeur inchangée (\renvoi{C4.15}{C4:pool-taille}).
   \item \code{Flatten} : aucun paramètre, sortie de taille $H\cdot W\cdot C$. \code{Dense} : $n_{\text{in}}\,n_{\text{out}}+n_{\text{out}}$
-  paramètres (\renvoi{C1.21}{C1:params}).
+  paramètres (\renvoi{C1.28}{C1:params}).
 \end{itemize}
 
 \emph{Couche par couche.}
@@ -193,9 +202,11 @@ Les 15 entiers demandés sont en gras. \code{None} est la taille du batch, non f
 \begin{exo}[Convolution à compléter (4 points)]
 
 \begin{alerte}
+La figure vient de la démonstration de convolution du cours CS231n ; elle n'est pas dans les slides CH4, qui donnent le
+même cas de tailles sans valeurs (p.~21--23).
 Le volume d'entrée affiché ($7\times7\times3$) est \textbf{déjà paddé} : la bordure de zéros est le padding de $1$ d'une image
-$5\times5\times3$. Il ne faut pas en rajouter. Le stride n'est pas écrit : il se déduit des tailles. Avec $N=7$, $K=3$ et une
-sortie de largeur $3$, la formule $\lfloor(N-K)/S\rfloor+1=3$ donne $S=2$ (\renvoi{C4.5}{C4:taille}). La fenêtre de la case $(i,j)$ couvre donc
+$5\times5\times3$. Il ne faut pas en rajouter. Le stride n'est pas écrit : il se déduit des tailles. Avec $N=7$, $F=3$ et une
+sortie de largeur $3$, la formule $\lfloor(N-F)/S\rfloor+1=3$ donne $S=2$ (\renvoi{C4.7}{C4:taille}). La fenêtre de la case $(i,j)$ couvre donc
 les lignes $2i$ à $2i+2$ et les colonnes $2j$ à $2j+2$ (indices à partir de 0).
 \end{alerte}
 

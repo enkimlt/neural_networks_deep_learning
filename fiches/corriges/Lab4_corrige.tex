@@ -1,0 +1,762 @@
+\documentclass[11pt,a4paper]{article}
+\input{../preambule.tex}
+% ---------- Macros locales (propres à ce corrigé) ----------
+% Encadré local pour les résultats : cadre noir sobre, comme sur une copie
+\newtcolorbox{resultat}{enhanced,breakable,sharp corners,boxrule=0.5pt,colback=white,colframe=black,left=4pt,right=4pt,top=2pt,bottom=2pt}
+% \question{numéro}{rappel bref de la question}
+\newcommand{\question}[2]{\par\medskip\noindent\textbf{\ifx\relax#1\relax Question.\else Question~#1.\fi}~\textit{#2}\par\smallskip}
+% \besoin{hauteur} : saut de page s'il reste moins que cette hauteur sur la page (pas de titre isolé en bas de page).
+% Si la place restante est négative, la page est déjà pleine (TeX compte sur le retrait des blancs) : on le laisse couper.
+\newcommand{\besoin}[1]{\par\begingroup\dimen0=\pagegoal\advance\dimen0 by-\pagetotal
+  \ifdim\dimen0<#1\relax\ifdim\dimen0>0pt\newpage\fi\fi\endgroup}
+% \sect{numéro de section de l'énoncé}{titre}
+\newcommand{\sect}[2]{\besoin{5\baselineskip}\par\medskip\noindent{\large\bfseries §#1 -- #2}\par\nopagebreak}
+% \partie{titre} : titre de partie, plus compact que \section*
+\newcommand{\partie}[1]{\besoin{7\baselineskip}\par\medskip\smallskip\noindent{\Large\bfseries #1}\par\nopagebreak\smallskip}
+\newcommand{\att}{\textbf{Attendu.}~}
+\newcommand{\expl}{\textbf{Explication.}~}
+\newcommand{\str}[1]{\textquotesingle#1\textquotesingle}   % chaîne Python dans \code : \str{same}
+\DeclarePairedDelimiter{\floor}{\lfloor}{\rfloor}
+% Réglages locaux : code un peu plus petit, listes et encadrés serrés.
+\lstset{basicstyle=\ttfamily\footnotesize,aboveskip=3pt,belowskip=1pt,lineskip=-0.6pt,upquote=true}
+\setlist{itemsep=0pt,topsep=1pt,parsep=0pt}
+\tcbset{before skip=3pt,after skip=3pt}
+\setlength{\medskipamount}{4pt plus 1pt minus 1pt}\setlength{\smallskipamount}{2pt plus 1pt}\setlength{\parskip}{2pt}
+\begin{document}
+\fiche{Lab4}{Corrigé -- Lab 4 : CNN}{Lab 4 -- Convolutional Neural Networks}
+
+\textit{Énoncé : \code{exercices/Lab4\_CNN\_todo.pdf}. À lire après avoir cherché. Correction officielle absente du
+dossier : corrigé établi à partir de l'énoncé et des fiches C4 et C3. \textbf{Exécuté} (Keras~3.16, TensorFlow~2.22) :
+chaque modèle a été construit, ses formes de sortie et ses nombres de paramètres comparés à \code{model.summary()} et
+\code{count\_params()} ; le code des listings a été exécuté tel qu'imprimé sur un extrait de CIFAR-10 (600 images
+d'entraînement, 200 de test, une epoch par appel à \code{fit}). \textbf{Non exécuté} : les entraînements complets. Aucune
+accuracy ni perte n'est donc donnée : elles dépendent de l'exécution, et ce qu'on doit observer est décrit sous
+« Attendu », pas comme une mesure. Non exécuté non plus : le détecteur TensorFlow Hub du bonus (module absent). Renvois :
+« C4.10 » = fiche C4, énoncé n°10. Ce qui est propre à Keras (valeurs par défaut, arrondis, callbacks) vient de sa
+documentation : hors slides.}
+
+\begin{lstlisting}
+import numpy as np
+import matplotlib.pyplot as plt
+import tensorflow as tf
+from tensorflow import keras
+from tensorflow.keras import layers, regularizers, initializers
+\end{lstlisting}
+
+% =====================================================================
+\partie{Partie 1 -- Le jeu de données CIFAR-10}
+
+\sect{1}{Chargement}
+\question{1}{Charger CIFAR-10 en séparant images et labels d'entraînement et de test.}
+\begin{lstlisting}
+(train_images, train_labels), (test_images, test_labels) = keras.datasets.cifar10.load_data()
+print(train_images.shape, train_labels.shape, test_images.shape, test_labels.shape)
+\end{lstlisting}
+\begin{resultat}
+\code{(50000, 32, 32, 3) (50000, 1) (10000, 32, 32, 3) (10000, 1)} ; images et labels en \code{uint8}.
+\end{resultat}
+\expl $50\,000$ images d'entraînement et $10\,000$ de test, soit les $60\,000$ de l'énoncé ; chaque image est un volume
+$32\times32\times3$ (hauteur, largeur, canaux RVB), donc $3\,072$ valeurs. Les labels sont des entiers de 0 à 9, dans un
+tableau de forme \code{(N, 1)} et non \code{(N,)} : on écrit \code{train\_labels[i, 0]} pour obtenir un entier. Les
+classes sont équilibrées : $5\,000$ images par classe à l'entraînement, $1\,000$ au test.
+
+\sect{2}{Prétraitement}
+\question{2}{Convertir les images en \code{float32}, les ramener entre 0 et 1, convertir les labels en \code{int64}.}
+\begin{lstlisting}
+train_images = train_images.astype("float32") / 255.0
+test_images = test_images.astype("float32") / 255.0
+train_labels = train_labels.astype("int64")
+test_labels = test_labels.astype("int64")
+\end{lstlisting}
+\expl Diviser par 255 ramène les pixels dans $[0,1]$. Des entrées petites et de même échelle donnent des
+pré-activations et des gradients d'ordre de grandeur raisonnable : la descente de gradient se passe mieux (argument
+standard, hors slides). Les labels restent des entiers, comme les attend
+\code{sparse\_categorical\_crossentropy} (\renvoi{C1.19}{C1:sortie}).
+
+\textbf{Variante de l'énoncé} : $x\mapsto\dfrac{x-\min(x)}{\max(x)-\min(x)}$ avec un \code{FunctionTransformer}.
+\begin{lstlisting}
+from sklearn.preprocessing import FunctionTransformer
+minmax = FunctionTransformer(lambda x: (x - x.min()) / (x.max() - x.min()))
+same = np.allclose(minmax.transform(test_images), test_images)      # True : min = 0 et max = 1 déjà
+\end{lstlisting}
+Sur CIFAR-10, le minimum vaut 0 et le maximum 255 dans les deux jeux : la variante revient à diviser par 255. En
+général, on prend le minimum et le maximum du jeu d'entraînement et on les réutilise pour le test
+(\renvoi{C3.6}{C3:split}).
+
+\question{3}{Afficher une grille de 36 images d'entraînement tirées au hasard, avec leur label.}
+\begin{lstlisting}
+class_names = ["airplane", "automobile", "bird", "cat", "deer",
+               "dog", "frog", "horse", "ship", "truck"]
+idx = np.random.choice(len(train_images), 36, replace=False)
+plt.figure(figsize=(9, 9))
+for k, i in enumerate(idx):
+    plt.subplot(6, 6, k + 1)
+    plt.imshow(train_images[i]); plt.axis("off")
+    plt.title(class_names[train_labels[i, 0]], fontsize=8)
+plt.show()
+\end{lstlisting}
+\expl \code{imshow} accepte des réels dans $[0,1]$ ; l'ordre des noms de classes est celui des labels 0 à 9.
+
+% =====================================================================
+\partie{Partie 2 -- Réseau entièrement connecté (référence)}
+
+\sect{3}{Architecture}
+\question{1}{Fonction \code{build\_fc\_model()} : Flatten, Dense(512, relu), Dense(300, relu), Dense(10, softmax) ;
+afficher le résumé et commenter le rôle de chaque couche.}
+\begin{lstlisting}
+def build_fc_model():
+    return keras.Sequential([
+        keras.Input(shape=(32, 32, 3)),
+        layers.Flatten(),
+        layers.Dense(512, activation="relu"),
+        layers.Dense(300, activation="relu"),
+        layers.Dense(10, activation="softmax"),
+    ])
+fc_model = build_fc_model()
+fc_model.summary()
+\end{lstlisting}
+Une couche \code{Dense} de $n_{\text{in}}$ entrées et $n_{\text{out}}$ neurones a $(n_{\text{in}}+1)\,n_{\text{out}}$
+paramètres (\renvoi{C1.28}{C1:params}) :
+\begin{resultat}\small\centering
+\begin{tabular}{@{}llll@{}}
+\code{Layer (type)} & \code{Output Shape} & \code{Param \#} & Calcul\\
+\midrule
+\code{flatten (Flatten)} & \code{(None, 3072)} & \code{0} & $32\cdot32\cdot3=3\,072$ valeurs, aucun paramètre\\
+\code{dense (Dense)} & \code{(None, 512)} & \code{1,573,376} & $(3\,072+1)\times512$\\
+\code{dense\_1 (Dense)} & \code{(None, 300)} & \code{153,900} & $(512+1)\times300$\\
+\code{dense\_2 (Dense)} & \code{(None, 10)} & \code{3,010} & $(300+1)\times10$\\
+\midrule
+\multicolumn{4}{@{}l@{}}{\code{Total params: 1,730,286}\quad$=1\,573\,376+153\,900+3\,010$, tous entraînables}\\
+\end{tabular}
+\end{resultat}
+\expl \textbf{\code{Flatten}} transforme chaque image $32\times32\times3$ en un vecteur de $3\,072$ valeurs, parce
+qu'une couche dense attend un vecteur. Elle n'a aucun paramètre, mais elle fait perdre la structure spatiale : deux
+pixels voisins deviennent deux entrées quelconques (\renvoi{C4.1}{C4:cout-dense}). Les deux couches cachées ReLU
+construisent des combinaisons non linéaires des pixels ; la dernière a un neurone par classe, et la softmax rend 10
+probabilités de somme 1. La première couche porte $90{,}9$~\% des paramètres, à cause des $3\,072$ entrées.
+
+\sect{4--5}{Compilation, entraînement, évaluation}
+\question{2--4}{Compiler avec SGD ($\eta=10^{-2}$) et \code{sparse\_categorical\_crossentropy} ; entraîner 15 epochs avec
+un batch de 64 ; évaluer sur le test.}
+\begin{lstlisting}
+fc_model.compile(optimizer=keras.optimizers.SGD(learning_rate=1e-2),
+                 loss="sparse_categorical_crossentropy", metrics=["accuracy"])
+history = fc_model.fit(train_images, train_labels, batch_size=64, epochs=15)
+test_loss, test_acc = fc_model.evaluate(test_images, test_labels)
+print(test_acc)
+\end{lstlisting}
+\expl \code{sparse\_categorical\_crossentropy} est la cross-entropy catégorielle pour des labels entiers : elle vaut
+$-\ln\yhat_c$, où $c$ est la bonne classe ; avec des labels one-hot, \code{categorical\_crossentropy} donne la même
+valeur (\renvoi{C1.19}{C1:sortie}). Sans validation, une epoch parcourt les $50\,000$ images :
+$\lceil50\,000/64\rceil=782$ mises à jour (781 batchs de 64 et un de 16), soit $11\,730$ en 15 epochs.
+
+\att Les valeurs dépendent de l'exécution. On doit observer une accuracy de test nettement au-dessus du hasard (10~\%
+pour 10 classes équilibrées), mais modeste, et une accuracy d'entraînement qui continue de monter : le réseau dense
+mémorise sans exploiter la structure de l'image. Il sert de référence pour la suite.
+
+% =====================================================================
+\partie{Partie 3 -- Régularisation}
+
+\sect{6}{Hyperparamètres et augmentation de données}
+\question{1--2}{Définir les hyperparamètres ; construire le bloc d'augmentation (flip, rotation, zoom, contraste).}
+\begin{lstlisting}
+L1, L2 = 1e-6, 1e-4                    # coefficients ElasticNet
+DROPOUT1, DROPOUT2 = 0.30, 0.40
+BATCH_SIZE = 200
+TOTAL_PHASES, epochs_per_phase = 4, 20
+PATIENCE = 50
+data_augmentation = keras.Sequential([
+    layers.RandomFlip("horizontal"),
+    layers.RandomRotation(0.1),
+    layers.RandomZoom(0.1),
+    layers.RandomContrast(0.1),
+], name="data_augmentation")
+\end{lstlisting}
+\expl Chaque couche transforme l'image au hasard en gardant son étiquette (\renvoi{C3.20}{C3:augmentation}) : symétrie
+gauche-droite, rotation d'au plus $0{,}1$ tour ($36^\circ$), zoom de $\pm10$~\%, contraste de $\pm10$~\%. Ces couches,
+sans paramètre, ne sont actives que pendant \code{fit} ; dans \code{evaluate} et \code{predict}, l'image passe telle
+quelle. \code{TOTAL\_PHASES = 4} est un choix : l'énoncé ne donne pas de valeur.
+
+\sect{7}{Modèle régularisé}
+\question{3--4}{Régulariseur ElasticNet, initialiseurs ; modèle fonctionnel : augmentation, Flatten, deux blocs
+Dense -- BatchNormalization -- ReLU -- Dropout, sortie softmax.}
+\begin{lstlisting}
+regularizer = regularizers.l1_l2(l1=L1, l2=L2)       # pénalité L1 * sum|w| + L2 * sum w^2
+he_init = initializers.HeNormal()                    # blocs ReLU
+glorot_init = initializers.GlorotUniform()           # sortie softmax
+def dense_block(x, units, rate):
+    x = layers.Dense(units, kernel_regularizer=regularizer,          # sans activation
+                     kernel_initializer=he_init)(x)
+    x = layers.BatchNormalization()(x)
+    x = layers.Activation("relu")(x)
+    return layers.Dropout(rate)(x)
+def build_fc_model():
+    inputs = keras.Input(shape=(32, 32, 3))
+    x = data_augmentation(inputs)                    # actif seulement à l'entraînement
+    x = layers.Flatten()(x)
+    x = dense_block(x, 512, DROPOUT1)
+    x = dense_block(x, 128, DROPOUT2)
+    outputs = layers.Dense(10, activation="softmax", kernel_initializer=glorot_init)(x)
+    return keras.Model(inputs=inputs, outputs=outputs)
+reg_model = build_fc_model()
+reg_model.summary()
+\end{lstlisting}
+\begin{resultat}\small\centering
+\begin{tabular}{@{}lllll@{}}
+Couche & \code{Output Shape} & \code{Param \#} & Calcul & dont non entraînables\\
+\midrule
+augmentation, \code{Flatten} & \code{(None, 3072)} & \code{0} & & \\
+\code{Dense(512)} & \code{(None, 512)} & \code{1,573,376} & $(3\,072+1)\times512$ & \\
+\code{BatchNormalization} & \code{(None, 512)} & \code{2,048} & $4\times512$ & $2\times512=1\,024$\\
+\code{Activation}, \code{Dropout} & \code{(None, 512)} & \code{0} & & \\
+\code{Dense(128)} & \code{(None, 128)} & \code{65,664} & $(512+1)\times128$ & \\
+\code{BatchNormalization} & \code{(None, 128)} & \code{512} & $4\times128$ & $2\times128=256$\\
+\code{Activation}, \code{Dropout} & \code{(None, 128)} & \code{0} & & \\
+\code{Dense(10)} & \code{(None, 10)} & \code{1,290} & $(128+1)\times10$ & \\
+\midrule
+\multicolumn{5}{@{}l@{}}{\code{Total params: 1,642,890}\quad\code{Trainable params: 1,641,610}\quad\code{Non-trainable params: 1,280}}\\
+\end{tabular}
+\end{resultat}
+\expl Avec l'API fonctionnelle (\renvoi{C4.21}{C4:keras}), on appelle chaque couche sur le tenseur précédent. Dans un
+bloc, la couche dense n'a pas d'activation : la \code{BatchNormalization} normalise ses pré-activations sur le
+mini-batch avant la ReLU (\renvoi{C4.23}{C4:hc-bn-tl}, \renvoi{C3.35}{C3:batchnorm}). Elle compte 4 paramètres par
+unité : une échelle et un décalage, appris par descente de gradient ; une moyenne et une variance mobiles, mises à jour
+sans gradient, donc « non entraînables ». Le régulariseur ajoute à la perte $10^{-6}\sum|w|+10^{-4}\sum w^2$ sur les
+poids des deux couches cachées, pas sur les biais : L2 garde les poids petits, L1 en pousse une partie vers zéro
+(\renvoi{C3.12}{C3:L2}, \renvoi{C3.14}{C3:L1}, \renvoi{C3.15}{C3:L1-L2}). Régulariseur, dropout et augmentation
+n'ajoutent aucun paramètre.
+
+% À VÉRIFIER : énoncé p. 4, Q4 : « (512 then 300 neurons, actually 512 then 128 in this regularized version) ».
+% À VÉRIFIER : énoncé p. 4, Q3 demande l'initialiseur HeNormal, Q4 écrit « the he_uniform initializer ».
+\begin{alerte}
+\begin{itemize}
+  \item \textbf{512 puis 300, ou 512 puis 128 ?} La question 4 dit « 512 then 300 neurons, actually 512 then 128 in
+  this regularized version ». On retient 512 puis 128, comme le dit « actually ». Avec 512 puis 300, le total serait
+  $1\,573\,376+2\,048+153\,900+1\,200+3\,010=1\,733\,534$, dont $1\,624$ non entraînables.
+  \item \textbf{HeNormal ou he\_uniform ?} La question 3 fait définir \code{HeNormal}, la question 4 écrit « he\_uniform ».
+  Les deux tirent des poids de variance $2/n_{\text{in}}$, adaptée à la ReLU (hors slides), et ne changent pas le nombre
+  de paramètres. On utilise l'objet défini à la question 3.
+\end{itemize}
+\end{alerte}
+
+\sect{8}{Entraînement par phases alternées}
+\question{5--6}{Callbacks \code{EarlyStopping} et \code{ModelCheckpoint} sur \code{val\_accuracy} ; liste de deux
+optimiseurs.}
+\begin{lstlisting}
+early_stopping = keras.callbacks.EarlyStopping(monitor="val_accuracy", patience=PATIENCE,
+                                               restore_best_weights=True)
+checkpoint = keras.callbacks.ModelCheckpoint("best_fc.keras", monitor="val_accuracy",
+                                             save_best_only=True)
+optimizers = [keras.optimizers.Adam(learning_rate=1e-3),
+              keras.optimizers.SGD(learning_rate=1e-2, momentum=0.9)]
+\end{lstlisting}
+\expl \code{EarlyStopping} arrête l'entraînement quand l'accuracy de validation n'a plus progressé depuis
+\code{patience} epochs ; \code{restore\_best\_weights=True} recharge les poids de la meilleure epoch
+(\renvoi{C3.8}{C3:early-stopping}, \renvoi{C3.9}{C3:es-pratique}). \code{ModelCheckpoint} écrit le modèle sur le disque
+chaque fois que \code{val\_accuracy} bat son record. On surveille la validation : l'accuracy d'entraînement monte
+toujours, elle ne dit rien de la généralisation (\renvoi{C3.7}{C3:courbes}).
+
+\question{7}{Boucle par phases : recompiler en alternant Adam et SGD, entraîner \code{epochs\_per\_phase} epochs avec
+20~\% de validation et les deux callbacks. Intérêt de l'alternance ?}
+\begin{lstlisting}
+for phase in range(TOTAL_PHASES):
+    optimizer = optimizers[phase % 2]                # Adam, SGD, Adam, SGD
+    reg_model.compile(optimizer=optimizer, loss="sparse_categorical_crossentropy",
+                      metrics=["accuracy"])
+    reg_model.fit(train_images, train_labels, batch_size=BATCH_SIZE, epochs=epochs_per_phase,
+                  validation_split=0.2, callbacks=[early_stopping, checkpoint])
+    if early_stopping.stopped_epoch > 0:             # arrêt anticipé dans cette phase
+        break
+\end{lstlisting}
+\code{validation\_split=0.2} met de côté les $10\,000$ dernières images : il en reste $40\,000$ pour l'entraînement,
+soit $40\,000/200=200$ mises à jour par epoch, $4\,000$ par phase et $16\,000$ pour les 4 phases.
+
+\expl \code{compile} change l'optimiseur sans toucher aux poids : chaque phase repart du modèle laissé par la précédente.
+Adam adapte le pas de chaque paramètre et avance vite, surtout au début (\renvoi{C3.29}{C3:adam}) ; SGD avec momentum a
+un pas commun à tous les paramètres et généralise souvent un peu mieux quand il est bien réglé
+(\renvoi{C3.26}{C3:momentum}, \renvoi{C3.31}{C3:optimiseurs}). Alterner cherche les deux avantages, et le changement
+d'optimiseur peut sortir d'un plateau où un seul stagnerait. Des phases courtes donnent aussi des points de contrôle
+réguliers, là où un long entraînement unique risque de sur-apprendre.
+
+% À VÉRIFIER : énoncé p. 4, Q1 : patience « for example 50 epochs » avec des phases de 20 epochs ; EarlyStopping remet
+% son compteur à zéro au début de chaque fit (keras/src/callbacks/early_stopping.py, on_train_begin).
+\emph{Remarque sur l'énoncé.} Avec une patience de 50 et des phases de 20 epochs, l'early stopping ne peut pas se
+déclencher : Keras remet le compteur du callback à zéro au début de chaque \code{fit}. Il faut une patience inférieure
+à \code{epochs\_per\_phase} (5 ou 10 par exemple). \code{ModelCheckpoint}, lui, garde son record d'une phase à l'autre :
+le fichier contient le meilleur modèle de tout l'entraînement.
+
+\sect{9}{Évaluation}
+\question{8}{Recharger le meilleur modèle, l'évaluer sur le test, comparer au modèle de la partie 2.}
+\begin{lstlisting}
+best_model = keras.models.load_model("best_fc.keras")
+test_loss, test_acc = best_model.evaluate(test_images, test_labels)
+print(test_acc)
+\end{lstlisting}
+\att Les valeurs dépendent de l'exécution. On doit observer un écart plus faible qu'en partie 2 entre l'accuracy
+d'entraînement et celle de validation, et une accuracy de test au moins aussi bonne. L'accuracy d'entraînement peut même
+être \emph{inférieure} à celle de validation : elle est mesurée avec le dropout et l'augmentation actifs.
+
+\expl Chaque technique limite la mémorisation : la pénalité ElasticNet fait payer les grands poids, le dropout empêche
+les neurones de dépendre les uns des autres (\renvoi{C3.17}{C3:dropout}), l'augmentation montre des images différentes
+à chaque epoch, le checkpoint garde le modèle du meilleur score de validation. Mais le modèle reste un réseau dense, qui
+ignore le voisinage des pixels : le gain est borné. On compare les accuracy : dans Keras, la perte affichée par
+\code{evaluate} contient la pénalité ElasticNet.
+
+% =====================================================================
+\partie{Partie 4 -- Réseau convolutif (CNN)}
+
+\sect{10}{Construction du CNN}
+\question{1}{Avec \code{Sequential} : CONV(32, $3\times3$) -- POOL -- CONV(64, $3\times3$) -- POOL -- Flatten -- FC(128)
+-- FC(10) ; pooling $2\times2$, stride 2 ; ReLU partout, softmax en sortie ; \code{he\_uniform}.}
+\begin{lstlisting}
+cnn = keras.Sequential([
+    keras.Input(shape=(32, 32, 3)),
+    layers.Conv2D(32, kernel_size=3, activation="relu", kernel_initializer="he_uniform"),
+    layers.MaxPooling2D(pool_size=2, strides=2),
+    layers.Conv2D(64, kernel_size=3, activation="relu", kernel_initializer="he_uniform"),
+    layers.MaxPooling2D(pool_size=2, strides=2),
+    layers.Flatten(),
+    layers.Dense(128, activation="relu", kernel_initializer="he_uniform"),
+    layers.Dense(10, activation="softmax"),
+])
+cnn.summary()
+\end{lstlisting}
+\expl C'est l'architecture type des slides, $[\text{CONV-RELU-POOL}]\times2$ puis FC-RELU et FC-SOFTMAX
+(\renvoi{C4.17}{C4:archi}) : des filtres $3\times3$ appliqués sur toute la profondeur de l'entrée
+(\renvoi{C4.3}{C4:conv}), puis un pooling qui divise la taille spatiale par 2 (\renvoi{C4.14}{C4:pooling}).
+
+% À VÉRIFIER : énoncé p. 6, Q1 : la valeur de padding n'est pas donnée ; la signature rappelée de Conv2D contient « padding ».
+\emph{Remarque sur l'énoncé.} Le padding n'est pas précisé. On retient la valeur par défaut de Keras,
+\code{padding=\str{valid}} (aucun zéro ajouté) : c'est ce que fait le code quand on n'écrit rien, comme dans le réseau
+CIFAR-10 des slides (CH4, p.~66), et la formule $O_n$ de l'énoncé ne contient pas de padding. Le cas
+\code{padding=\str{same}} est traité après le tableau.
+
+\question{2}{Calculer à la main $P_n$ pour chaque couche de convolution et chaque couche dense, et $O_n$ après chaque
+convolution et chaque pooling ; vérifier avec \code{model.summary()}.}
+\textbf{Formules de l'énoncé.} Pour un filtre $m\times n$, $C_i$ canaux d'entrée, $C_o$ canaux de sortie ; pour une
+dimension d'entrée $N$, un filtre (ou une fenêtre de pooling) de taille $F$ et un stride $S$ :
+\[
+  P_n=\bigl[(m\times n\times C_i)+1\bigr]\times C_o,\qquad\qquad O_n=\frac{N-F}{S}+1 .
+\]
+Ce sont les formules des slides (\renvoi{C4.10}{C4:params}, \renvoi{C4.7}{C4:taille}) avec $m=n=F$, $C_i=D_1$,
+$C_o=K$. Le « $+1$ » est le biais de chaque filtre. Une couche de pooling n'a aucun paramètre et garde la profondeur
+(\renvoi{C4.15}{C4:pool-taille}) ; une couche dense a $(n_{\text{in}}+1)\,n_{\text{out}}$ paramètres
+(\renvoi{C1.28}{C1:params}).
+
+\begin{align*}
+\shortintertext{\textbf{Première convolution} (32 filtres $3\times3$, stride 1, sur l'image $32\times32\times3$) :}
+O_n&=\frac{32-3}{1}+1=30 &&\text{sortie }30\times30\times32\text{ (un canal par filtre)}\\
+P_n&=\bigl[(3\times3\times3)+1\bigr]\times32=28\times32=896 &&C_i=3\text{ canaux RVB},\ C_o=32\\
+\shortintertext{\textbf{Premier pooling} (fenêtre $2\times2$, stride 2) :}
+O_n&=\frac{30-2}{2}+1=15 &&\text{sortie }15\times15\times32,\ \text{aucun paramètre}\\
+\shortintertext{\textbf{Deuxième convolution} (64 filtres $3\times3$, stride 1) :}
+O_n&=\frac{15-3}{1}+1=13 &&\text{sortie }13\times13\times64\\
+P_n&=\bigl[(3\times3\times32)+1\bigr]\times64=289\times64=18\,496 &&C_i=32\text{ : profondeur de la carte qui entre}\\
+\shortintertext{\textbf{Deuxième pooling} (fenêtre $2\times2$, stride 2) :}
+O_n&=\frac{13-2}{2}+1=6{,}5\ \longrightarrow\ 6 &&\text{partie entière : sortie }6\times6\times64,\ \text{aucun paramètre}
+\end{align*}
+La division ne tombe pas juste : la fenêtre ne peut se poser que 6 fois, la treizième ligne et la treizième colonne ne
+sont pas lues. Keras calcule $\floor{(N-F)/S}+1$.
+\begin{align*}
+\shortintertext{\textbf{Flatten, puis couches denses} :}
+\text{Flatten}&:\ 6\times6\times64=2\,304 &&\text{valeurs, aucun paramètre}\\
+\text{FC(128)}&:\ (2\,304+1)\times128=295\,040 &&\text{sortie de taille }128\\
+\text{FC(10)}&:\ (128+1)\times10=1\,290 &&\text{sortie de taille }10
+\end{align*}
+\textbf{Vérification} : le tableau de \code{cnn.summary()} donne exactement ces valeurs.
+\begin{resultat}\small\centering
+\begin{tabular}{@{}llll@{}}
+\code{Layer (type)} & \code{Output Shape} & \code{Param \#} & Calcul à la main\\
+\midrule
+\code{conv2d (Conv2D)} & \code{(None, 30, 30, 32)} & \code{896} & $O_n=30$ ; $P_n=(3\cdot3\cdot3+1)\cdot32$\\
+\code{max\_pooling2d (MaxPooling2D)} & \code{(None, 15, 15, 32)} & \code{0} & $O_n=15$\\
+\code{conv2d\_1 (Conv2D)} & \code{(None, 13, 13, 64)} & \code{18,496} & $O_n=13$ ; $P_n=(3\cdot3\cdot32+1)\cdot64$\\
+\code{max\_pooling2d\_1 (MaxPooling2D)} & \code{(None, 6, 6, 64)} & \code{0} & $O_n=6{,}5\to6$\\
+\code{flatten (Flatten)} & \code{(None, 2304)} & \code{0} & $6\cdot6\cdot64$\\
+\code{dense (Dense)} & \code{(None, 128)} & \code{295,040} & $(2\,304+1)\cdot128$\\
+\code{dense\_1 (Dense)} & \code{(None, 10)} & \code{1,290} & $(128+1)\cdot10$\\
+\midrule
+\multicolumn{4}{@{}l@{}}{\code{Total params: 315,722}\quad$=896+18\,496+295\,040+1\,290$\quad(\code{Non-trainable params: 0})}\\
+\end{tabular}
+\end{resultat}
+\begin{itemize}
+  \item \code{None} est la taille du batch. Les numéros des noms (\code{conv2d\_1}, \code{dense\_1}) dépendent des
+        modèles déjà créés dans la session.
+  \item Les deux convolutions ne portent que $896+18\,496=19\,392$ paramètres ($6{,}1$~\%) ; FC(128) en porte
+        $295\,040$ ($93{,}4$~\%), parce qu'elle reçoit $2\,304$ entrées.
+  \item $315\,722$ paramètres contre $1\,730\,286$ pour le réseau dense de la partie 2 : $5{,}5$ fois moins. Les
+        filtres sont partagés entre toutes les positions, et le pooling réduit ce qui entre dans la couche dense
+        (\renvoi{C4.2}{C4:idees}).
+\end{itemize}
+\textbf{Avec \code{padding=\str{same}}} dans les deux convolutions (cas du rattrapage 2025, ex.~2) : un zéro de bordure
+de chaque côté ($P=1$) conserve la taille, $O=(32+2\cdot1-3)/1+1=32$ (\renvoi{C4.8}{C4:padding}). Les formes deviennent
+$32\times32\times32$, $16\times16\times32$, $16\times16\times64$, $8\times8\times64$ ; \code{Flatten} donne
+$8\cdot8\cdot64=4\,096$. Les convolutions gardent $896$ et $18\,496$ paramètres, puisque $P_n$ ne dépend pas du
+padding ; seule FC(128) change : $(4\,096+1)\times128=524\,416$. Total : $896+18\,496+524\,416+1\,290=545\,098$.
+
+% À VÉRIFIER : énoncé p. 6, Q2 : « O_n = (N - F)/S + 1 », sans padding ni partie entière ; elle donne 6,5 au second pooling.
+\emph{Remarque sur l'énoncé.} La formule $O_n$ est écrite sans padding et sans partie entière. La formule complète est
+$O=\floor{(N+2P-F)/S}+1$ (\renvoi{C4.7}{C4:taille}). La notation est aussi trompeuse : $n$ est un indice dans $P_n$ et
+$O_n$, et un côté du filtre dans « $m\times n$ ».
+
+\sect{11}{Entraînement et test du CNN}
+\question{3--5}{Compiler avec Adam ; entraîner 10 epochs, batch de 512, 20~\% de validation ; évaluer sur le test.}
+\begin{lstlisting}
+cnn.compile(optimizer=keras.optimizers.Adam(learning_rate=1e-3),
+            loss="sparse_categorical_crossentropy", metrics=["accuracy"])
+history = cnn.fit(train_images, train_labels, validation_split=0.2, batch_size=512, epochs=10)
+test_loss, test_acc = cnn.evaluate(test_images, test_labels)
+print(test_loss, test_acc)
+\end{lstlisting}
+Le learning rate est laissé au choix : $10^{-3}$ est la valeur par défaut d'Adam dans Keras. Avec $40\,000$ images
+d'entraînement et un batch de 512 : $\lceil40\,000/512\rceil=79$ mises à jour par epoch (78 batchs de 512 et un de 64),
+soit 790 en 10 epochs.
+
+\att Les valeurs dépendent de l'exécution. On doit observer une accuracy de test supérieure à celles des deux réseaux
+denses, avec $5{,}5$ fois moins de paramètres : dense $<$ dense régularisé $<$ CNN. Si l'accuracy d'entraînement monte
+encore alors que celle de validation plafonne, l'overfitting commence (\renvoi{C3.7}{C3:courbes}) ; les techniques de la
+partie 3 s'appliqueraient ici aussi (\renvoi{C4.22}{C4:regul}).
+
+\expl Le CNN fait mieux parce que sa structure correspond aux images : un filtre détecte le même motif partout
+(partage des poids), chaque neurone ne regarde qu'un voisinage (connexions locales), et l'empilement construit des
+motifs de plus en plus complexes (\renvoi{C4.2}{C4:idees}).
+
+\sect{12}{Prédictions du CNN}
+\question{6--8}{Prédire les labels de tout le jeu de test ; afficher le vecteur de la première image ; classe la plus
+probable et vrai label.}
+\begin{lstlisting}
+predictions = cnn.predict(test_images)                  # forme (10000, 10)
+print(predictions[0], predictions[0].sum())             # 10 probabilités, de somme 1
+predicted = int(np.argmax(predictions[0]))              # indice de la plus grande probabilité
+true = int(test_labels[0, 0])
+print(class_names[predicted], class_names[true], predicted == true)
+\end{lstlisting}
+\expl \code{predict} renvoie une ligne par image : les 10 sorties de la softmax, positives et de somme 1, lues comme
+une distribution de probabilité sur les classes. \code{np.argmax} donne l'indice de la plus grande : c'est la classe
+prédite, et la valeur correspondante est la « confiance » du modèle. La première image de test a le label 3
+(\code{cat}) ; que le modèle la reconnaisse ou non dépend de l'exécution.
+
+\question{9}{Fonctions \code{plot\_image\_prediction} et \code{plot\_value\_prediction} ; grille d'images de test ;
+commenter le fait qu'un modèle peut se tromper en étant très sûr de lui.}
+\begin{lstlisting}
+def plot_image_prediction(i, predictions_array, class_names, true_label, img):
+    true, pred = int(true_label[i, 0]), int(np.argmax(predictions_array))
+    plt.imshow(img[i]); plt.xticks([]); plt.yticks([])
+    plt.xlabel(f"{class_names[pred]} {100 * np.max(predictions_array):.0f} % ({class_names[true]})",
+               color="blue" if pred == true else "red")
+
+def plot_value_prediction(i, predictions_array, class_names, true_label):
+    true, pred = int(true_label[i, 0]), int(np.argmax(predictions_array))
+    bars = plt.bar(range(10), predictions_array, color="gray")
+    plt.xticks(range(10), class_names, rotation=90, fontsize=6); plt.ylim(0, 1)
+    bars[pred].set_color("red")                         # classe prédite
+    bars[true].set_color("blue")                        # vraie classe (recouvre le rouge si correct)
+plt.figure(figsize=(12, 9))
+for k in range(12):                                     # 12 images : 4 lignes de 3 paires
+    plt.subplot(4, 6, 2 * k + 1)
+    plot_image_prediction(k, predictions[k], class_names, test_labels, test_images)
+    plt.subplot(4, 6, 2 * k + 2)
+    plot_value_prediction(k, predictions[k], class_names, test_labels)
+plt.tight_layout(); plt.show()
+\end{lstlisting}
+\expl Une barre rouge haute à côté d'une barre bleue basse est une erreur commise avec assurance. Trois raisons. La
+softmax force les 10 sorties à sommer à 1 : le modèle répartit toute la probabilité entre les classes connues, même
+devant une image ambiguë ; il ne peut pas répondre « je ne sais pas ». La cross-entropy pousse les sorties vers 0 et 1
+sur les exemples d'entraînement, et un modèle en overfitting garde cette assurance sur des images qu'il classe mal.
+Enfin, la plus grande sortie n'est pas une probabilité calibrée d'avoir raison : $90$~\% affichés ne veulent pas dire
+que le modèle a raison 9 fois sur 10. Confusions attendues : classes visuellement proches (\code{cat} et \code{dog}).
+
+% =====================================================================
+\partie{Partie 5 -- Architecture de type ResNet}
+
+\question{1}{Avec l'API fonctionnelle : blocs Conv2D -- BatchNormalization -- ReLU ; \code{block1} (deux convolutions
+de stride 2, max pooling, dropout) ; \code{block2} et \code{block3} par connexions résiduelles ;
+GlobalAveragePooling2D, Dense(500) avec BatchNormalization et Dropout, sortie softmax.}
+\begin{lstlisting}
+def conv_block(x, filters, strides=1, padding="same"):
+    x = layers.Conv2D(filters, 3, strides=strides, padding=padding,
+                      kernel_initializer="he_uniform")(x)
+    x = layers.BatchNormalization()(x)
+    return layers.Activation("relu")(x)
+
+inputs = keras.Input(shape=(32, 32, 3))
+x = conv_block(inputs, 32, strides=2, padding="valid")      # (15, 15, 32)
+x = conv_block(x, 64, strides=2, padding="valid")           # (7, 7, 64)
+x = layers.MaxPooling2D(2)(x)                               # (3, 3, 64)
+block1 = layers.Dropout(0.2)(x)
+x = conv_block(block1, 64)                                  # padding "same" : (3, 3, 64)
+x = conv_block(x, 64)
+block2 = layers.add([x, block1])                            # connexion résiduelle
+x = conv_block(block2, 64)
+x = conv_block(x, 64)
+block3 = layers.add([x, block2])
+x = layers.GlobalAveragePooling2D()(block3)                 # (64,)
+x = layers.Dense(500, kernel_initializer="he_uniform")(x)
+x = layers.BatchNormalization()(x)
+x = layers.Activation("relu")(x)
+x = layers.Dropout(0.5)(x)
+outputs = layers.Dense(10, activation="softmax", kernel_initializer="he_uniform")(x)
+resnet = keras.Model(inputs=inputs, outputs=outputs)
+\end{lstlisting}
+% À VÉRIFIER : énoncé p. 8, Q1 : ni le nombre de filtres, ni la taille des filtres, ni le padding de block1, ni la
+% fenêtre du pooling, ni les taux de dropout ne sont donnés.
+\emph{Remarque sur l'énoncé.} L'énoncé ne donne ni le nombre de filtres, ni leur taille, ni la fenêtre du pooling, ni
+les taux de dropout, ni le padding de \code{block1}. Choix faits ici : filtres $3\times3$ ; 32 puis 64 filtres dans
+\code{block1}, 64 ensuite ; pooling $2\times2$ ; dropout $0{,}2$ puis $0{,}5$ ; padding par défaut (\code{valid}) dans
+\code{block1}, l'énoncé n'écrivant \code{padding="same"} que pour les blocs suivants. Seule contrainte : \code{block2}
+et \code{block3} doivent garder la forme de \code{block1} (64 canaux, \code{padding="same"}), sinon l'addition est
+impossible.
+
+\textbf{Formes.} Première convolution : $\floor{(32-3)/2}+1=\floor{14{,}5}+1=15$ ; deuxième : $(15-3)/2+1=7$ ; pooling :
+$\floor{(7-2)/2}+1=3$. Les blocs résiduels gardent $3\times3\times64$ ; la moyenne globale rend 64 valeurs.
+
+\question{2}{Afficher le résumé ; compiler (Adam, $\eta=10^{-3}$) ; entraîner (20~\% de validation, batch 512, 10 epochs).}
+\begin{lstlisting}
+resnet.summary()
+resnet.compile(optimizer=keras.optimizers.Adam(learning_rate=1e-3),
+               loss="sparse_categorical_crossentropy", metrics=["accuracy"])
+history = resnet.fit(train_images, train_labels, validation_split=0.2, batch_size=512, epochs=10)
+\end{lstlisting}
+\begin{resultat}\footnotesize\centering\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lllll@{}}
+Couches & \code{Output Shape} & Paramètres & Calcul & Non entraînables\\
+\midrule
+\code{Conv2D(32)}, stride 2 & \code{(None, 15, 15, 32)} & 896 & $(3\cdot3\cdot3+1)\cdot32$ & \\
+\code{BatchNormalization} & \code{(None, 15, 15, 32)} & 128 & $4\cdot32$ & 64\\
+\code{Conv2D(64)}, stride 2 & \code{(None, 7, 7, 64)} & $18\,496$ & $(3\cdot3\cdot32+1)\cdot64$ & \\
+\code{BatchNormalization} & \code{(None, 7, 7, 64)} & 256 & $4\cdot64$ & 128\\
+\code{MaxPooling2D}, \code{Dropout} & \code{(None, 3, 3, 64)} & 0 & & \\
+4 $\times$ \code{Conv2D(64)}, \code{same} & \code{(None, 3, 3, 64)} & $4\times36\,928$ & $(3\cdot3\cdot64+1)\cdot64$ chacune & \\
+4 $\times$ \code{BatchNormalization} & \code{(None, 3, 3, 64)} & $4\times256$ & $4\cdot64$ chacune & $4\times128$\\
+2 $\times$ \code{Add} & \code{(None, 3, 3, 64)} & 0 & & \\
+\code{GlobalAveragePooling2D} & \code{(None, 64)} & 0 & & \\
+\code{Dense(500)} & \code{(None, 500)} & $32\,500$ & $(64+1)\cdot500$ & \\
+\code{BatchNormalization} & \code{(None, 500)} & $2\,000$ & $4\cdot500$ & $1\,000$\\
+\code{Dense(10)} & \code{(None, 10)} & $5\,010$ & $(500+1)\cdot10$ & \\
+\midrule
+\multicolumn{5}{@{}l@{}}{\code{Total params: 208,022}\quad\code{Trainable params: 206,318}\quad\code{Non-trainable params: 1,704}}\\
+\end{tabular}
+\end{resultat}
+Total : $896+128+18\,496+256+147\,712+1\,024+32\,500+2\,000+5\,010=208\,022$ ; non entraînables :
+$2\times(32+64+4\times64+500)=1\,704$. Avec \code{padding="same"} dans \code{block1}, les formes seraient 16, 8, puis 4,
+et le nombre de paramètres serait le même : il ne dépend pas du padding, et après le \code{GlobalAveragePooling2D} la
+couche dense reçoit toujours 64 valeurs.
+
+\expl Une connexion résiduelle ajoute l'entrée d'un groupe de couches à sa sortie : le groupe calcule $F(x)$ et le
+bloc rend $H(x)=F(x)+x$ (\renvoi{C4.20}{C4:residuel}) ; il n'apprend que la correction à apporter à $x$. Pendant la
+rétropropagation, le gradient traverse l'addition par deux chemins, dont le raccourci, qui le transmet tel quel : même
+si les couches du groupe l'atténuent, il arrive aux premières couches. On évite ainsi le \emph{vanishing gradient} des
+réseaux très profonds (152 couches pour ResNet, \renvoi{C4.19}{C4:cas}). L'API fonctionnelle est nécessaire : le graphe
+n'est plus une simple chaîne. \code{GlobalAveragePooling2D} remplace \code{Flatten} : une valeur par carte
+(\renvoi{C4.23}{C4:hc-bn-tl}).
+
+\question{3}{Évaluer sur le test et comparer au CNN simple de la partie 4.}
+\begin{lstlisting}
+test_loss, test_acc = resnet.evaluate(test_images, test_labels)
+print(test_acc)
+\end{lstlisting}
+\att La comparaison dépend de l'exécution et des choix laissés libres. Ce réseau a moins de paramètres que le CNN simple
+($208\,022$ contre $315\,722$) pour deux fois plus de couches à poids (6 convolutions et 2 couches denses, contre 2 et
+2), mais il réduit très vite la taille spatiale : en 10 epochs, il n'est pas garanti qu'il le dépasse. À savoir
+commenter : la \code{BatchNormalization} et les connexions résiduelles stabilisent l'entraînement et permettent
+d'empiler plus de couches ; le dropout et le \code{GlobalAveragePooling2D} limitent l'overfitting.
+
+% =====================================================================
+\partie{Partie 6 -- Transfer learning avec DenseNet121}
+
+\question{1}{Charger DenseNet121 pré-entraîné sur ImageNet, entrée $(32, 32, 3)$, sans sa tête de classification.}
+\begin{lstlisting}
+base_model = keras.applications.DenseNet121(input_shape=(32, 32, 3), include_top=False,
+                                            weights="imagenet")
+base_model.summary()
+\end{lstlisting}
+\begin{resultat}
+427 couches ; sortie \code{(None, 1, 1, 1024)} ; \code{Total params: 7,037,504}, dont $6\,953\,856$ entraînables et
+$83\,648$ non entraînables (moyennes et variances mobiles des \code{BatchNormalization}).
+\end{resultat}
+\expl \code{include\_top=False} retire la couche dense finale à $1\,000$ classes d'ImageNet : il reste l'extracteur de
+caractéristiques. DenseNet121 divise la taille spatiale par 32 : une image $32\times32$ devient une carte
+$1\times1\times1\,024$.
+
+\question{2}{Partir de la sortie de \code{conv5\_block16\_concat} ; ajouter BatchNormalization, ReLU,
+GlobalAveragePooling2D, BatchNormalization, Dense(40, relu), Dropout(0,2), Dense(10, softmax) ; construire le modèle.}
+\begin{lstlisting}
+x = base_model.get_layer("conv5_block16_concat").output      # (None, 1, 1, 1024)
+x = layers.BatchNormalization()(x)
+x = layers.Activation("relu")(x)
+x = layers.GlobalAveragePooling2D()(x)                       # (None, 1024)
+x = layers.BatchNormalization()(x)
+x = layers.Dense(40, activation="relu")(x)
+x = layers.Dropout(0.2)(x)
+outputs = layers.Dense(10, activation="softmax")(x)
+tl_model = keras.Model(inputs=base_model.input, outputs=outputs)
+\end{lstlisting}
+\begin{resultat}\footnotesize\centering\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lllll@{}}
+Tête ajoutée & \code{Output Shape} & \code{Param \#} & Calcul & Non entraînables\\
+\midrule
+\code{BatchNormalization} & \code{(None, 1, 1, 1024)} & \code{4,096} & $4\times1\,024$ & $2\,048$\\
+\code{Activation}, \code{GlobalAveragePooling2D} & \code{(None, 1024)} & \code{0} & & \\
+\code{BatchNormalization} & \code{(None, 1024)} & \code{4,096} & $4\times1\,024$ & $2\,048$\\
+\code{Dense(40)} & \code{(None, 40)} & \code{41,000} & $(1\,024+1)\times40$ & \\
+\code{Dropout}, \code{Dense(10)} & \code{(None, 10)} & \code{410} & $(40+1)\times10$ & \\
+\midrule
+\multicolumn{5}{@{}l@{}}{Tête : $4\,096+4\,096+41\,000+410=49\,602$ paramètres, dont $45\,506$ entraînables et $4\,096$ non entraînables}\\
+\end{tabular}
+\end{resultat}
+La base se termine par \code{conv5\_block16\_concat}, \code{bn}, \code{relu} : en partant de
+\code{conv5\_block16\_concat}, on ne reprend pas les deux dernières couches (\code{bn} a $4\times1\,024=4\,096$
+paramètres). La partie de la base utilisée a donc $7\,037\,504-4\,096=7\,033\,408$ paramètres, et le modèle complet
+$7\,033\,408+49\,602=7\,083\,010$. La \code{BatchNormalization} et la ReLU ajoutées remplacent celles qu'on a écartées,
+avec des paramètres neufs.
+
+\question{3}{Afficher le résumé ; geler les poids de la base ou les laisser entraînables : différence, avantages,
+inconvénients.}
+\begin{lstlisting}
+tl_model.summary()                         # base entraînable : 6 997 314 paramètres entraînables
+for layer in base_model.layers:            # variante : base gelée
+    layer.trainable = False
+tl_model.summary()                         # 45 506 paramètres entraînables
+\end{lstlisting}
+\begin{resultat}\small\centering
+\begin{tabular}{@{}lccc@{}}
+& \code{Total params} & \code{Trainable params} & \code{Non-trainable params}\\
+\midrule
+Base entraînable (état par défaut) & \code{7,083,010} & \code{6,997,314} & \code{85,696}\\
+Base gelée (\code{layer.trainable = False}) & \code{7,083,010} & \code{45,506} & \code{7,037,504}\\
+\end{tabular}
+\end{resultat}
+\expl \textbf{Base gelée} : les poids appris sur ImageNet ne bougent plus, seule la tête ($45\,506$ paramètres) est
+entraînée. C'est rapide, et le risque d'overfitting est faible : bon choix avec peu de données, quand la tâche ressemble
+à ImageNet. Mais les caractéristiques ne s'adaptent pas à la nouvelle tâche. \textbf{Base entraînable}
+(\emph{fine-tuning}) : tout le réseau s'adapte ($6\,997\,314$ paramètres entraînables), ce qui donne en général de
+meilleurs résultats avec assez de données. C'est plus lent, le risque d'overfitting est plus élevé, et un learning rate
+trop grand détruit ce que le pré-entraînement avait appris. Pratique courante (hors cours) : entraîner d'abord la tête,
+base gelée, puis dégeler avec un learning rate plus petit. Après avoir changé \code{trainable}, il faut recompiler.
+
+\question{4}{Compiler (Adam, $\eta=10^{-3}$), entraîner (20~\% de validation, batch 512, 10 epochs), évaluer, comparer.}
+\begin{lstlisting}
+tl_model.compile(optimizer=keras.optimizers.Adam(learning_rate=1e-3),
+                 loss="sparse_categorical_crossentropy", metrics=["accuracy"])
+history = tl_model.fit(train_images, train_labels, validation_split=0.2, batch_size=512, epochs=10)
+test_loss, test_acc = tl_model.evaluate(test_images, test_labels)
+print(test_acc)
+\end{lstlisting}
+Tel qu'il est écrit, ce listing entraîne le modèle \textbf{base gelée} : la boucle de la question 3 a été exécutée. Pour
+un fine-tuning complet, on ne lance pas cette boucle. \att Les valeurs dépendent de l'exécution et de ce choix, que
+l'énoncé ne tranche pas. On attend du transfer learning une bonne accuracy en peu d'epochs, puisque le réseau part de
+caractéristiques déjà apprises ; ici, le résultat est limité par les deux premiers points ci-dessous.
+
+% À VÉRIFIER : énoncé p. 9, Q1 : « input shape of (32, 32, 3) » pour un modèle pré-entraîné sur des images 224 x 224.
+\begin{alerte}
+\begin{itemize}
+  \item \textbf{Entrée $32\times32$.} DenseNet121 a été entraîné sur des images $224\times224$. Keras accepte
+  $(32, 32, 3)$, la taille minimale, mais la carte finale est $1\times1$ et les filtres, appris à une autre échelle,
+  servent moins bien. On agrandit d'habitude les images avant la base (hors cours).
+  \item \textbf{Prétraitement.} Les poids ImageNet supposent le prétraitement \code{densenet.preprocess\_input} de
+  Keras, pas seulement la division par 255 (hors cours).
+  \item \textbf{Geler ou non.} La question 4 ne le dit pas. Base entraînable, $\eta=10^{-3}$ est grand pour un fine-tuning.
+\end{itemize}
+\end{alerte}
+
+% =====================================================================
+\partie{Bonus}
+
+\sect{13}{Mécanismes d'attention et Vision Transformers}
+Lecture demandée par l'énoncé, hors cours. Un \emph{Vision Transformer} (ViT) découpe l'image en \emph{patchs} (par
+exemple $16\times16$ pixels) et projette chaque patch en un vecteur : l'image devient une suite de \emph{tokens}, comme
+une phrase. Un mécanisme d'\emph{attention} calcule, pour chaque token, une moyenne pondérée de tous les autres, avec
+des poids appris : chaque patch tient compte de n'importe quel autre dès la première couche, alors qu'une convolution
+ne voit qu'un voisinage (\renvoi{C4.24}{C4:hc-archi}). Sans connexions locales ni partage de poids intégrés, le ViT a
+besoin de beaucoup plus de données.
+
+\sect{14}{Détection d'objets avec TensorFlow Hub}
+\question{1--3}{Charger un détecteur pré-entraîné ; télécharger, redimensionner et enregistrer une image ; dessiner les
+boîtes, les classes et les scores.}
+\begin{lstlisting}
+import tensorflow_hub as hub
+from io import BytesIO
+from urllib.request import urlopen
+from PIL import Image, ImageDraw, ImageOps
+module = hub.load("https://tfhub.dev/google/openimages_v4/ssd/mobilenet_v2/1")
+detector = module.signatures["default"]
+def download_and_resize_image(url, size=(640, 480), filename="image.jpg"):
+    image = Image.open(BytesIO(urlopen(url).read())).convert("RGB")
+    ImageOps.fit(image, size, Image.LANCZOS).save(filename, format="JPEG", quality=90)
+    return filename
+path = download_and_resize_image(image_url)                     # image_url : image au choix
+img = tf.image.decode_jpeg(tf.io.read_file(path), channels=3)
+converted = tf.image.convert_image_dtype(img, tf.float32)[tf.newaxis, ...]      # (1, H, W, 3)
+result = {key: value.numpy() for key, value in detector(converted).items()}
+image = Image.open(path)
+draw, (W, H) = ImageDraw.Draw(image), image.size
+for (ymin, xmin, ymax, xmax), name, score in zip(result["detection_boxes"],
+        result["detection_class_entities"], result["detection_scores"]):
+    if score >= 0.3:                                            # boîtes en coordonnées relatives
+        draw.rectangle([xmin * W, ymin * H, xmax * W, ymax * H], outline="red", width=3)
+        draw.text((xmin * W + 4, ymin * H + 4), f"{name.decode()} {100 * score:.0f} %", fill="red")
+image.save("detections.jpg")
+\end{lstlisting}
+\expl Le module se charge par \code{hub.load} ; la détection passe par sa signature \code{"default"} (question 1). Pour
+chaque objet, le détecteur rend une boîte englobante en coordonnées relatives, une classe et un score : à la
+différence d'un classifieur, il localise et classe plusieurs objets dans la même image. SSD + MobileNet V2 est rapide
+et léger, Faster R-CNN + Inception ResNet V2 plus précis et plus lent. \textbf{Ce listing n'a pas été exécuté avec le
+vrai détecteur} (module \code{tensorflow\_hub} absent) : seules la fonction de téléchargement et la boucle de dessin
+ont été testées, avec une image locale et un résultat factice. On juge sur l'image : boîtes bien ajustées, objets
+manqués, fausses détections à faible score.
+
+% =====================================================================
+\partie{Réponses aux questions de cours de la fiche de rappels}
+
+{\small Même ordre que dans \code{td/Lab4\_cnn.pdf}.
+\begin{enumerate}[leftmargin=*,itemsep=0pt]
+  \item \textbf{Normalisation des pixels.} Diviser par 255 ramène les entrées dans $[0,1]$ : des entrées petites et de
+        même échelle donnent des gradients raisonnables, la descente de gradient se passe mieux. Les constantes de
+        normalisation viennent du jeu d'entraînement et sont appliquées telles quelles au test.
+  \item \textbf{Flatten.} Elle transforme le volume $32\times32\times3$ en un vecteur de $3\,072$ valeurs, parce qu'une
+        couche dense attend un vecteur. Aucun paramètre. On perd la structure spatiale : le réseau ne sait plus quels
+        pixels sont voisins.
+  \item \textbf{Paramètres du réseau dense.} $(3\,072+1)\times512+(512+1)\times300+(300+1)\times10
+        =1\,573\,376+153\,900+3\,010=1\,730\,286$, dont $90{,}9$~\% dans la première couche, à cause des $3\,072$ entrées.
+  \item \textbf{Sortie et perte.} La softmax rend 10 probabilités de somme 1 ; la cross-entropy vaut $-\ln\yhat_c$ pour
+        la bonne classe $c$. \code{sparse\_categorical\_crossentropy} prend des labels entiers,
+        \code{categorical\_crossentropy} des labels one-hot : même valeur.
+  \item \textbf{BatchNormalization.} Placée entre la couche, sans activation, et la ReLU, elle normalise les sorties
+        de la couche sur le mini-batch, puis applique une échelle et un décalage appris : l'entraînement est plus stable
+        et plus rapide. Ses moyennes et variances mobiles, utilisées au test et mises à jour sans gradient, sont les
+        paramètres non entraînables ($2C$ sur $4C$).
+  \item \textbf{ElasticNet.} On ajoute à la perte une pénalité L1, $\lambda_1\sum|w|$, et une pénalité L2,
+        $\lambda_2\sum w^2$. L2 garde les poids petits (\emph{weight decay}) ; L1 en annule une partie (sparsité).
+  \item \textbf{Actifs seulement à l'entraînement.} Le dropout et l'augmentation injectent du hasard pour empêcher la
+        mémorisation. Au test, on veut la prédiction du réseau entier sur l'image réelle : Keras les désactive dans
+        \code{evaluate} et \code{predict}. L'accuracy d'entraînement peut ainsi être inférieure à celle de validation.
+  \item \textbf{Alterner Adam et SGD.} Adam adapte le pas de chaque paramètre et converge vite ; SGD avec momentum
+        généralise souvent un peu mieux quand il est bien réglé. Alterner par phases cherche les deux avantages et peut
+        sortir d'un plateau. \code{compile} ne réinitialise pas les poids.
+  \item \textbf{Callbacks.} \code{EarlyStopping} arrête quand la métrique de validation ne progresse plus depuis
+        \code{patience} epochs et peut restaurer les meilleurs poids ; \code{ModelCheckpoint} enregistre le meilleur
+        modèle. L'accuracy d'entraînement monte toujours : seule la validation mesure la généralisation.
+  \item \textbf{CNN à la main.} Convolutions : $(3\cdot3\cdot3+1)\cdot32=896$ et $(3\cdot3\cdot32+1)\cdot64=18\,496$ ;
+        formes $30$, $15$, $13$, $6$ (\code{valid}) ; \code{Flatten} $6\cdot6\cdot64=2\,304$ ; denses
+        $(2\,304+1)\cdot128=295\,040$ et $(128+1)\cdot10=1\,290$ ; total $315\,722$.
+  \item \textbf{Dense contre CNN.} $1\,730\,286$ paramètres contre $315\,722$. Le CNN partage ses filtres entre toutes
+        les positions et ne relie chaque neurone qu'à un voisinage : peu de paramètres, et un motif appris à un endroit
+        est reconnu partout. Le réseau dense a un poids par pixel et par neurone et ignore le voisinage.
+  \item \textbf{Pooling et padding.} Le max pooling $2\times2$, stride 2, garde le maximum de chaque fenêtre : taille
+        spatiale divisée par 2, profondeur inchangée, aucun paramètre. \code{padding="same"} conserve la taille après
+        une convolution de stride 1 : mêmes paramètres pour les convolutions, mais \code{Flatten} passe de $2\,304$ à
+        $4\,096$ et le total de $315\,722$ à $545\,098$.
+  \item \textbf{Sûr de lui et faux.} La sortie est une distribution de somme 1 sur les 10 classes : le modèle ne peut pas
+        répondre « je ne sais pas ». La cross-entropy pousse les sorties vers 0 et 1, et l'overfitting accentue cette
+        assurance. La plus grande sortie n'est pas une probabilité calibrée d'avoir raison.
+  \item \textbf{Connexion résiduelle, GlobalAveragePooling2D.} Le bloc rend $F(x)+x$ : le raccourci transmet le gradient
+        tel quel vers les premières couches, ce qui évite le vanishing gradient et permet des réseaux très profonds.
+        \code{GlobalAveragePooling2D} remplace chaque carte par sa moyenne ($H\times W\times C\mapsto C$), sans
+        paramètre : la couche dense qui suit est bien plus petite qu'après \code{Flatten}.
+  \item \textbf{Geler ou non.} Base gelée : seule la nouvelle tête est entraînée ($45\,506$ paramètres ici) ; rapide,
+        peu d'overfitting, adapté à peu de données, mais les caractéristiques ne s'adaptent pas. Base entraînable :
+        tout s'adapte ($6\,997\,314$ paramètres) ; meilleur potentiel, mais plus lent, plus d'overfitting possible, et
+        un learning rate trop grand détruit le pré-entraînement.
+\end{enumerate}}
+
+\end{document}

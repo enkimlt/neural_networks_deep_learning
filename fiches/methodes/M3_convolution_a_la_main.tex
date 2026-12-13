@@ -38,15 +38,15 @@
 \small
 
 \textit{Sources : rattrapage mai 2025, ex.~3 (4 points), dont la figure reprend la démonstration de convolution du cours
-CS231n de Stanford ; fiche C4 (sections 2, 3, 5, 6, 7). Slides du chapitre 4 absents du dossier : les règles sont celles
-de la fiche de cours. Renvois : « C4.3 » = fiche C4, énoncé n°3 ; « M3.2 » = méthode n°2 de cette fiche. L'exemple fil
-rouge a d'autres valeurs que l'annale et que l'exemple \renvoi{C4.10}{C4:ex-conv}.}
+CS231n de Stanford (absente des slides CH4, qui donnent le principe p.~16--29) ; fiche C4. Notation des slides :
+filtre de taille $F$, $K$ filtres. Renvois : « C4.3 » = fiche C4, énoncé n°3 ; « M3.2 » = méthode n°2 de cette fiche. L'exemple fil
+rouge a d'autres valeurs que l'annale et que l'exemple \renvoi{C4.13}{C4:ex-conv}.}
 
 \begin{methode}[Les réflexes]
 \begin{enumerate}
-  \item \textbf{Lire les tailles avant de calculer.} Taille du filtre $K$, \emph{padding} déjà présent ou non, pas (\emph{stride}) $S$ :
+  \item \textbf{Lire les tailles avant de calculer.} Taille du filtre $F$, \emph{padding} déjà présent ou non, pas (\emph{stride}) $S$ :
   la formule de taille doit redonner la sortie de l'énoncé.
-  \item \textbf{Une case de sortie $=$ une fenêtre.} La case $(i,j)$ lit la fenêtre $K\times K$ dont le coin haut gauche
+  \item \textbf{Une case de sortie $=$ une fenêtre.} La case $(i,j)$ lit la fenêtre $F\times F$ dont le coin haut gauche
   est en $(S\cdot i,\,S\cdot j)$.
   \item \textbf{Tous les canaux, un seul biais.} On somme les produits sur chaque canal, puis on ajoute le biais du
   filtre, une fois.
@@ -61,17 +61,17 @@ rouge a d'autres valeurs que l'annale et que l'exemple \renvoi{C4.10}{C4:ex-conv
 \begin{itemize}
   \item $x[i,j,c]$ : entrée, canal $c$ ; $\xt$ : la même entourée de $P$ rangées de zéros (\emph{zero padding}), de côté
   $\tilde N=N+2P$.
-  \item $w_f[u,v,c]$ : poids du filtre numéro $f$, de taille $K\times K\times C_{in}$ ; $b_f$ : son biais ;
+  \item $w_f[u,v,c]$ : poids du filtre numéro $f$, de taille $F\times F\times C_{in}$ ; $b_f$ : son biais ;
   $o[i,j,f]$ : sortie, carte du filtre $f$.
 \end{itemize}
 
 \textbf{Formule d'une case} (\renvoi{C4.3}{C4:conv}, où la case est notée $z_{i,j}$) :
 \[
-  o[i,j,f]\;=\;b_f+\sum_{c=0}^{C_{in}-1}\;\sum_{u=0}^{K-1}\sum_{v=0}^{K-1} w_f[u,v,c]\cdot\xt[\,S\cdot i+u,\;S\cdot j+v,\;c\,].
+  o[i,j,f]\;=\;b_f+\sum_{c=0}^{C_{in}-1}\;\sum_{u=0}^{F-1}\sum_{v=0}^{F-1} w_f[u,v,c]\cdot\xt[\,S\cdot i+u,\;S\cdot j+v,\;c\,].
 \]
 
-\textbf{Taille de sortie} (\renvoi{C4.5}{C4:taille}) : $O=\floor{(N+2P-K)/S}+1=\floor{(\tilde N-K)/S}+1$ ; la
-sortie a la forme $O\times O\times F$ pour $F$ filtres.
+\textbf{Taille de sortie} (\renvoi{C4.7}{C4:taille}) : $O=\floor{(N+2P-F)/S}+1=\floor{(\tilde N-F)/S}+1$ ; la
+sortie a la forme $O\times O\times K$ pour $K$ filtres.
 
 \textbf{Lire les tranches de l'annale} (notation NumPy : « \code{:} » signifie « tous les indices de cet axe »).
 \begin{itemize}
@@ -161,37 +161,37 @@ sont illustrées sur ces données ; le calcul complet est en \ref{M3:fil-rouge}.
 
 \section*{3. Préparer le calcul}
 
-\begin{recette}[M3:lire]{Identifier $K$, le padding et le stride}
+\begin{recette}[M3:lire]{Identifier $F$, le padding et le stride}
 \Quand avant tout calcul, dès la lecture de la figure.
 \VuAnnale rattrapage, ex.~3 : « Input Volume (+pad 1) (7x7x3) », filtres « (3x3x3) », « Output Volume (3x3x2) ». Le
 volume est déjà paddé et le stride n'est pas écrit.
 
 \Etapes
 \begin{enumerate}
-  \item $K$ : côté d'une tranche du filtre. Le filtre a autant de tranches que l'entrée a de canaux ; le nombre de
+  \item $F$ : côté d'une tranche du filtre. Le filtre a autant de tranches que l'entrée a de canaux ; le nombre de
   filtres est la profondeur de la sortie.
   \item Padding : chercher une mention « +pad » dans le titre du volume, ou une bordure de zéros déjà dessinée. Si elle
   y est, le volume affiché est $\xt$ : on n'ajoute rien et $\tilde N$ est la taille affichée. Sinon, voir
   \ref{M3:padding}.
-  \item Stride : le lire, ou le déduire des tailles en essayant $S=1,2,\dots$ dans $O=\floor{(\tilde N-K)/S}+1$.
+  \item Stride : le lire, ou le déduire des tailles en essayant $S=1,2,\dots$ dans $O=\floor{(\tilde N-F)/S}+1$.
 \end{enumerate}
 
-\Ex Fil rouge : $\tilde N=5+2\cdot1=7$, $K=3$, $S=2$, donc $O=\floor{(7-3)/2}+1=3$ ; deux filtres : sortie
+\Ex Fil rouge : $\tilde N=5+2\cdot1=7$, $F=3$, $S=2$, donc $O=\floor{(7-3)/2}+1=3$ ; deux filtres : sortie
 $3\times3\times2$. À l'envers, si seules les tailles $7$, $3$ et $3$ étaient données : $S=1$ donnerait $O=5$, $S=2$
 donne $O=3$, donc $S=2$.
 \end{recette}
 
 \begin{recette}[M3:fenetre]{Placer la fenêtre de la case $(i,j)$}
 \Quand pour chaque case à calculer.
-\VuAnnale rattrapage, ex.~3 : mêmes rangées que le fil rouge, puisque $K=3$ et $S=2$.
+\VuAnnale rattrapage, ex.~3 : mêmes rangées que le fil rouge, puisque $F=3$ et $S=2$.
 
 \Etapes La case $(i,j)$ de la sortie lit, dans $\xt$ et sur \emph{tous} les canaux, les
-\[\text{lignes } S\cdot i \text{ à } S\cdot i+K-1,\qquad \text{colonnes } S\cdot j \text{ à } S\cdot j+K-1.\]
+\[\text{lignes } S\cdot i \text{ à } S\cdot i+F-1,\qquad \text{colonnes } S\cdot j \text{ à } S\cdot j+F-1.\]
 $i$ fait descendre la fenêtre, $j$ la déplace vers la droite. Entourer la fenêtre au crayon sur chaque canal.
 
-\Ex Fil rouge ($S=2$, $K=3$) : l'indice $0$ donne les rangées $0$ à $2$, l'indice $1$ les rangées $2$ à $4$, l'indice
+\Ex Fil rouge ($S=2$, $F=3$) : l'indice $0$ donne les rangées $0$ à $2$, l'indice $1$ les rangées $2$ à $4$, l'indice
 $2$ les rangées $4$ à $6$. Case $(1,2)$ : lignes $2$ à $4$, colonnes $4$ à $6$. Deux fenêtres voisines ont une rangée en
-commun ($K-S=1$).
+commun ($F-S=1$).
 
 \Attn Avancer de $1$ au lieu de $S$ placerait la case $(1,1)$ sur les lignes $1$ à $3$ : erreur la plus fréquente.
 \end{recette}
@@ -204,7 +204,7 @@ commun ($K-S=1$).
 
 \Etapes
 \begin{enumerate}
-  \item Recopier la fenêtre $K\times K$ du canal $c$ et, à côté, la tranche $c$ du filtre.
+  \item Recopier la fenêtre $F\times F$ du canal $c$ et, à côté, la tranche $c$ du filtre.
   \item Superposer sans retourner : chaque valeur de la fenêtre est multipliée par le poids situé à la même place
   (\renvoi{C4.4}{C4:correlation}).
   \item Barrer les places où la fenêtre ou le filtre vaut $0$. Additionner les produits restants, avec leur signe.
@@ -249,7 +249,7 @@ donne $1\cdot(-1)=-1$. Canal $0$, canal $1$, puis biais $b_0$ : $o[0,1,0]=-2+(-1
 \end{enumerate}
 
 \Ex Fil rouge : $9$ cases par carte. Ligne $i=0$ : fenêtres sur les lignes $0$ à $2$, colonnes $0$--$2$, puis $2$--$4$,
-puis $4$--$6$. Chaque case compte $K\cdot K\cdot C_{in}=18$ produits avant d'écarter les zéros ($27$ dans l'annale).
+puis $4$--$6$. Chaque case compte $F\cdot F\cdot C_{in}=18$ produits avant d'écarter les zéros ($27$ dans l'annale).
 Les deux cartes sont en \ref{M3:fil-rouge}.
 \end{recette}
 
@@ -279,12 +279,12 @@ volume est déjà paddé.
 \begin{enumerate}
   \item Redessiner chaque canal avec $P$ rangées de zéros en haut, en bas, à gauche et à droite : $N\to N+2P$.
   La valeur $x[r,s,c]$ se retrouve en $\xt[r+P,\,s+P,\,c]$.
-  \item Continuer avec $\tilde N=N+2P$ (\ref{M3:lire}). Pour \code{\str{same}} avec $S=1$ et $K$ impair : $P=(K-1)/2$
-  (\renvoi{C4.6}{C4:padding}).
+  \item Continuer avec $\tilde N=N+2P$ (\ref{M3:lire}). Pour \code{\str{same}} avec $S=1$ et $F$ impair : $P=(F-1)/2$
+  (\renvoi{C4.8}{C4:padding}).
 \end{enumerate}
 
 \Ex Fil rouge : les grilles $5\times5$ deviennent les grilles $7\times7$ de la figure ; $x[0,0,0]=2$ se lit en
-$\xt[1,1,0]$. Avec $K=5$ et \code{\str{same}}, $P=2$ : une grille $5\times5$ deviendrait $9\times9$.
+$\xt[1,1,0]$. Avec $F=5$ et \code{\str{same}}, $P=2$ : une grille $5\times5$ deviendrait $9\times9$.
 
 \Attn Ne jamais padder deux fois. Sur le fil rouge, re-padder le volume $7\times7$ donnerait une sortie $4\times4$
 au lieu de $3\times3$ : une taille de sortie qui ne colle pas à l'énoncé signale l'erreur.
@@ -292,14 +292,14 @@ au lieu de $3\times3$ : une taille de sortie qui ne colle pas à l'énoncé sign
 
 \begin{recette}[M3:relu-pool]{ReLU puis max pooling à la main}
 \Quand l'énoncé demande l'activation de la carte, ou la sortie d'une couche de pooling. Non demandé dans le
-rattrapage, ex.~3, dont la sortie garde ses valeurs négatives. Pooling seul : \renvoi{C4.14}{C4:ex-pool}.
+rattrapage, ex.~3, dont la sortie garde ses valeurs négatives. Pooling seul : \renvoi{C4.16}{C4:ex-pool}.
 
 \Etapes
 \begin{enumerate}
   \item ReLU : remplacer chaque valeur négative par $0$, case par case. La forme ne change pas
-  (\renvoi{C4.11}{C4:relu}).
+  (\renvoi{C4.6}{C4:relu}).
   \item Max pooling $p\times p$, pas $S_p$ (égal à $p$ par défaut) : sur \emph{chaque carte séparément}, faire glisser
-  une fenêtre $p\times p$ et garder son maximum. Taille : $\floor{(N-p)/S_p}+1$ (\renvoi{C4.13}{C4:pool-taille}).
+  une fenêtre $p\times p$ et garder son maximum. Taille : $\floor{(N-p)/S_p}+1$ (\renvoi{C4.15}{C4:pool-taille}).
   Ni poids ni biais ; la profondeur est conservée.
 \end{enumerate}
 
@@ -395,7 +395,7 @@ Somme des canaux et biais : $o[1,2,1]=2+4+(-1)=5$. La dernière colonne de chaqu
 Question & Méthode & Annale\\\midrule
 Compléter des cases de la sortie & Tailles, fenêtre, tranches, somme et biais
 (\ref{M3:lire} à \ref{M3:case}) & R3\\
-Le stride n'est pas donné & Le déduire de $O=\floor{(\tilde N-K)/S}+1$ (\ref{M3:lire}) & R3\\
+Le stride n'est pas donné & Le déduire de $O=\floor{(\tilde N-F)/S}+1$ (\ref{M3:lire}) & R3\\
 Volume « +pad 1 » & Déjà paddé : ne rien ajouter (\ref{M3:lire}) & R3\\
 Où poser le filtre pour la case $(i,j)$ ? & Coin haut gauche de la fenêtre en $(S\cdot i,\,S\cdot j)$
 (\ref{M3:fenetre}) & R3\\
@@ -413,7 +413,7 @@ Activation, pooling de la carte obtenue & ReLU case par case, maximum par fenêt
 \begin{itemize}
   \item \textbf{Re-padder une entrée déjà paddée} : « (+pad 1) » ou une bordure de zéros dit que le padding est fait.
   \item \textbf{Avancer de $1$ au lieu du stride} : avec $S=2$, les fenêtres commencent aux rangées $0$, $2$, $4$.
-  \item \textbf{Oublier un canal} : la somme porte sur toutes les tranches du filtre, soit $K\cdot K\cdot C_{in}$
+  \item \textbf{Oublier un canal} : la somme porte sur toutes les tranches du filtre, soit $F\cdot F\cdot C_{in}$
   produits par case.
   \item \textbf{Prendre le biais de l'autre filtre}, l'oublier, ou l'ajouter une fois par canal.
   \item \textbf{Retourner le filtre} : on superpose sans symétrie ni rotation (\renvoi{C4.4}{C4:correlation}).

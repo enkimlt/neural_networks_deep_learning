@@ -5,7 +5,12 @@
 \DeclarePairedDelimiter{\floor}{\lfloor}{\rfloor}          % partie entière inférieure
 \DeclarePairedDelimiter{\ceil}{\lceil}{\rceil}             % partie entière supérieure
 \newcommand{\str}[1]{\textquotesingle#1\textquotesingle}   % chaîne Python dans \code : \str{same}
-\lstset{upquote=true}
+\lstset{upquote=true,basicstyle=\ttfamily\footnotesize}
+\setlist{itemsep=0pt,topsep=2pt,parsep=0pt}                % fiche dense : listes serrées
+\tcbset{fichebox/.append style={before skip=5pt,after skip=5pt,top=2pt,bottom=2pt}}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{-1.5ex plus -.4ex}{0.6ex}{\normalfont\large\bfseries}}
+\makeatother
 \tikzset{
   grille/.style={matrix of math nodes,inner sep=0pt,column sep=-\pgflinewidth,row sep=-\pgflinewidth,
     nodes={draw=gray!70,minimum size=5.4mm,inner sep=0pt,anchor=center,font=\small,text height=1.5ex,text depth=.3ex}},
@@ -21,165 +26,239 @@
 
 \begin{document}
 \fiche{C4}{Réseaux de neurones convolutifs}{Convolutional Neural Networks}
+\small   % fiche dense (slides CH4 + Lab 4) : corps en 10 pt, comme la fiche M3
+% espacements verticaux resserrés autour des énoncés, des tableaux et des formules
+\setlength{\topsep}{5pt plus 2pt minus 2pt}
+\setlength{\abovedisplayskip}{5pt plus 2pt minus 2pt}\setlength{\belowdisplayskip}{5pt plus 2pt minus 2pt}
+\setlength{\abovedisplayshortskip}{2pt plus 1pt}\setlength{\belowdisplayshortskip}{4pt plus 1pt minus 1pt}
 
-\textit{Slides du chapitre 4 absents du dossier : fiche rédigée à partir des annales (rattrapage mai 2025, ex.~2 et 3) et du
-contenu standard ; à réaligner quand les slides seront ajoutés. Aussi : annale 2025--2026, ex.~1 et 2 ; slides CH3
-(section 9). Compléments non attestés par le dossier : « Hors cours ».}
+\textit{Sources : slides CH4 (\code{lectures/CH4\_CNN.pdf}, 81 pages) : p.~1--51, slides du cours CS231n de Stanford,
+« Lecture~7, Convolutional Neural Networks » (Fei-Fei Li, Andrej Karpathy, Justin Johnson, 2016) ; p.~52--81, travaux
+pratiques Keras (MNIST, max pooling, dropout, CIFAR-10, API fonctionnelle). « p.~$n$ » est la page du PDF, pas le numéro
+imprimé sur la slide. Aussi : énoncé du Lab~4 ; rattrapage mai 2025, ex.~2 et 3 ; annale 2025--2026, ex.~1 et 2. Hors
+slides et hors Lab~4 : signalé « standard » ou « hors cours ».}
 
-\textbf{Notations.} Volume d'entrée $H\times W\times C$ (hauteur, largeur, canaux : convention \emph{channels last} de
-Keras) ; filtre (\emph{filter}, \emph{kernel}) $K\times K\times C_{in}$ ; $F$ filtres ; pas (\emph{stride}) $S$ ;
-\emph{padding} $P$ ; $N$ désigne $H$ ou $W$ ; les indices commencent à 0, comme en Python.
+% NOTE : notation des slides (p. 35) : K = nombre de filtres, F = taille du filtre, D1 = profondeur d'entrée.
+% La version précédente de cette fiche écrivait l'inverse (F filtres de taille K, profondeur C_in).
+\textbf{Notations des slides} (p.~2, 26 et 35). Volume d'entrée $W_1\times H_1\times D_1$ (\emph{width}, \emph{height},
+\emph{depth}), volume de sortie $W_2\times H_2\times D_2$ ; Keras écrit les formes dans l'ordre (hauteur, largeur, canaux)
+(p.~61--62). Les indices commencent à 0. Correspondances :
+\begin{center}\footnotesize\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}llll@{}}
+\toprule
+Grandeur & Slides CH4 & Énoncé du Lab~4 & Keras\\
+\midrule
+dimension d'entrée ; profondeur d'entrée & $N$ ($W_1$ ou $H_1$) ; $D_1$ & $N$ ; $C_i$ & \code{input\_shape}\\
+nombre de filtres (profondeur de sortie) & $K=D_2$ & $C_o$ & \code{filters} (1\ier{} argument)\\
+taille du filtre & $F$ (\emph{spatial extent}) & $F$, ou $m\times n$ & \code{kernel\_size}\\
+pas (\emph{stride}) ; zéros (\emph{zero padding}) & $S$ ; $P$ & $S$ ; pas de $P$ & \code{strides} ; \code{padding}\\
+dimension de sortie & $W_2$, $H_2$ & $O_n$ & \code{Output Shape}\\
+nombre de paramètres & $(F\cdot F\cdot D_1)\cdot K$ poids, $K$ biais & $P_n$ & \code{Param \#}\\
+\bottomrule
+\end{tabular}
+\end{center}
 
 \section*{1. Pourquoi des CNN}
 
 \begin{exemple}[coût d'une couche dense sur une image]\label{C4:cout-dense}
-Une image $32\times32\times3$ aplatie est un vecteur de $32\cdot32\cdot3=3\,072$ entrées : une couche \code{Dense(100)}
-posée dessus a $(3\,072+1)\cdot100=307\,300$ paramètres. Une couche \code{Conv2D(100, 3)} sur 3 canaux en a
-$(3\cdot3\cdot3+1)\cdot100=2\,800$, quelle que soit la taille de l'image (\ref{C4:params}). De plus, l'aplatissement oublie
-quels pixels sont voisins : un motif appris à un endroit doit être réappris ailleurs. (Compte d'un réseau dense sur une
-image aplatie : annale 2025--2026, ex.~2.)
+Une image CIFAR-10 $32\times32\times3$ (p.~2) aplatie est un vecteur de $32\cdot32\cdot3=3\,072$ entrées : une couche
+\code{Dense(100)} posée dessus a $(3\,072+1)\cdot100=307\,300$ paramètres, la \code{Dense(512)} du Lab~4 (partie~2)
+$1\,573\,376$. Une couche de 10 filtres $5\times5$ en a $760$ (p.~34), \code{Conv2D(32, 3)} $896$, quelle que soit la
+taille de l'image (\ref{C4:params}). De plus, aplatir oublie quels pixels sont voisins : un motif appris à un endroit
+doit être réappris ailleurs (annale 2025--2026, ex.~2 ; Lab~4, partie~2).
 \end{exemple}
 
-\begin{definition}[réseau convolutif : trois idées]\label{C4:idees}
-Un CNN remplace les premières couches denses par des couches de convolution, qui reposent sur :
+\begin{definition}[réseau convolutif : les idées]\label{C4:idees}
+Un ConvNet empile trois types de couches, CONV, POOL et FC (p.~51). La couche de convolution repose sur :
 \begin{itemize}
-  \item \textbf{connexions locales} : chaque valeur de sortie ne dépend que d'une fenêtre $K\times K$ de l'entrée (sur tous
-  ses canaux), pas de l'image entière ;
-  \item \textbf{partage des poids} (\emph{weight sharing}) : les mêmes poids, ceux du filtre, servent à toutes les positions,
-  d'où peu de paramètres, en nombre indépendant de $H$ et $W$ ;
-  \item \textbf{équivariance par translation} : si l'image est décalée, la carte d'activation l'est aussi (aux effets de
-  bord et de stride près) ; un motif est détecté où qu'il se trouve.
+  \item \textbf{connexions locales} : chaque nombre de sortie ne dépend que d'un petit bloc $F\times F\times D_1$ de
+  l'entrée (« a small 5x5x3 chunk of the image », p.~5), alors qu'un neurone d'une couche FC est relié à tout le volume
+  (p.~42) ;
+  \item \textbf{partage des poids} (\emph{parameter sharing}, p.~35) : le même filtre glisse sur toutes les positions
+  (p.~3), d'où peu de paramètres, en nombre indépendant de $W_1$ et $H_1$ ;
+  \item \textbf{hiérarchie de motifs} : les premières couches détectent des motifs simples, les suivantes des motifs de
+  plus en plus complexes (\emph{low-}, \emph{mid-}, \emph{high-level features}, p.~11--12) ; (standard, hors slides)
+  \textbf{équivariance par translation} : si l'image est décalée, la carte d'activation l'est aussi.
 \end{itemize}
 \end{definition}
 
-\section*{2. L'opération de convolution}
+\section*{2. La couche de convolution (p.~2--14)}
 
-\begin{definition}[convolution d'un volume par un filtre]\label{C4:conv}
-Soit $x$ un volume $H\times W\times C_{in}$ et $\tilde x$ ce volume entouré de $P$ rangées de zéros de chaque côté
-(\emph{zero padding}). Un filtre est un bloc de poids $w\in\R^{K\times K\times C_{in}}$, \textbf{de même profondeur que
-l'entrée}, accompagné d'un biais $b\in\R$. La case $(i,j)$ de la sortie vaut
+\begin{definition}[convolution d'un volume par un filtre, p.~3--8]\label{C4:conv}
+Soit $x$ un volume de profondeur $D_1$ et $\tilde x$ ce volume entouré de $P$ rangées de zéros de chaque côté. Un filtre
+est un bloc de poids $w\in\R^{F\times F\times D_1}$, \textbf{de même profondeur que l'entrée} (« filters always extend
+the full depth of the input volume », p.~4), avec un biais $b\in\R$. Il glisse sur l'image (« slide over the image
+spatially, computing dot products », p.~3) ; à chaque position, la sortie est \textbf{un nombre}, $w\T x+b$ : le produit
+scalaire du filtre et du bloc qu'il recouvre (de dimension $5\cdot5\cdot3=75$ pour un filtre $5\times5\times3$), plus
+le biais (p.~5). Case $(i,j)$ de la sortie :
 \[
-  z_{i,j}\;=\;b+\sum_{u=0}^{K-1}\sum_{v=0}^{K-1}\sum_{c=0}^{C_{in}-1} w_{u,v,c}\;\tilde x_{\,iS+u,\;jS+v,\;c}\,.
+  z_{i,j}\;=\;b+\sum_{u=0}^{F-1}\sum_{v=0}^{F-1}\sum_{c=0}^{D_1-1} w_{u,v,c}\;\tilde x_{\,iS+u,\;jS+v,\;c}\,.
 \]
-En pratique : (1) poser le filtre sur la fenêtre $K\times K$ dont le coin haut gauche est en $(iS,\,jS)$ ; (2) multiplier
-terme à terme, \textbf{sur tous les canaux} ; (3) sommer les $K\cdot K\cdot C_{in}$ produits ; (4) ajouter le biais, une
-seule fois. La fenêtre avance de $S$ cases, vers la droite puis vers le bas ; chaque position donne une case de la sortie :
+En pratique : (1) poser le filtre sur la fenêtre $F\times F$ dont le coin haut gauche est en $(iS,\,jS)$ ; (2) multiplier
+terme à terme, \textbf{sur tous les canaux} ; (3) sommer les $F\cdot F\cdot D_1$ produits ; (4) ajouter le biais, une
+seule fois. La fenêtre avance de $S$ cases, vers la droite puis vers le bas (exemple des slides, p.~16--23) :
 \begin{center}
-\begin{tikzpicture}[x=4mm,y=-4mm,>=Stealth,font=\footnotesize]
+\begin{tikzpicture}[x=3.1mm,y=-3.1mm,>=Stealth,font=\footnotesize]
   % ---- stride 1
-  \fill[gray!10] (0,0) rectangle (5,5); \quadrillage{5}
+  \fill[gray!10] (0,0) rectangle (7,7); \quadrillage{7}
   \draw[fenA] (0.08,0.08) rectangle (2.92,2.92);
   \draw[fenB] (1.16,0.17) rectangle (3.84,2.83);
   \draw[fenC] (2.08,0.26) rectangle (4.92,2.74);
-  \node[above] at (2.5,0) {entrée $5\times5$};
-  \draw[->,thick] (5.5,2.5) -- node[above]{$K=3$, $S=1$} (10.5,2.5);
-  \begin{scope}[shift={(11,1)}]
+  \node[above] at (3.5,0) {entrée $7\times7$};
+  \draw[->,thick] (7.6,3.5) -- node[above]{$F=3$, $S=1$} (14.4,3.5);
+  \begin{scope}[shift={(15,1)}]
     \fill[cA] (0,0) rectangle (1,1); \fill[cB] (1,0) rectangle (2,1); \fill[cC] (2,0) rectangle (3,1);
-    \quadrillage{3}
-    \node[above] at (1.5,0) {sortie $3\times3$};
+    \quadrillage{5}
+    \node[above] at (2.5,0) {sortie $5\times5$};
   \end{scope}
   % ---- stride 2
-  \begin{scope}[shift={(20,0)}]
-    \fill[gray!10] (0,0) rectangle (5,5); \quadrillage{5}
+  \begin{scope}[shift={(26,0)}]
+    \fill[gray!10] (0,0) rectangle (7,7); \quadrillage{7}
     \draw[fenA] (0.08,0.08) rectangle (2.92,2.92);
-    \draw[fenB] (2.16,0.17) rectangle (4.92,2.83);
-    \draw[fenC] (0.17,2.16) rectangle (2.83,4.92);
-    \node[above] at (2.5,0) {entrée $5\times5$};
-    \draw[->,thick] (5.5,2.5) -- node[above]{$K=3$, $S=2$} (10.5,2.5);
-    \begin{scope}[shift={(11,1.5)}]
-      \fill[cA] (0,0) rectangle (1,1); \fill[cB] (1,0) rectangle (2,1); \fill[cC] (0,1) rectangle (1,2);
-      \quadrillage{2}
-      \node[above] at (1,0) {sortie $2\times2$};
+    \draw[fenB] (2.16,0.17) rectangle (4.84,2.83);
+    \draw[fenC] (4.08,0.26) rectangle (6.92,2.74);
+    \node[above] at (3.5,0) {entrée $7\times7$};
+    \draw[->,thick] (7.6,3.5) -- node[above]{$F=3$, $S=2$} (14.4,3.5);
+    \begin{scope}[shift={(15,2)}]
+      \fill[cA] (0,0) rectangle (1,1); \fill[cB] (1,0) rectangle (2,1); \fill[cC] (2,0) rectangle (3,1);
+      \quadrillage{3}
+      \node[above] at (1.5,0) {sortie $3\times3$};
     \end{scope}
   \end{scope}
 \end{tikzpicture}
-
 \end{center}
 \begin{itemize}
-  \item Un filtre produit une carte d'activation (\emph{feature map}) à deux dimensions.
-  \item $F$ filtres (chacun avec ses poids et son biais) produisent $F$ cartes empilées : la sortie est un volume de
-  profondeur $F$. La profondeur de sortie est le nombre de filtres, pas $C_{in}$.
-  \item Keras : \code{Conv2D(F, kernel\_size=K, strides=S, padding=...)} ; le premier argument est le nombre de filtres.
-  Le noyau a la forme $(K,K,C_{in},F)$, le biais la forme $(F,)$.
+  \item Un filtre produit une carte d'activation (\emph{activation map} ; \emph{feature map}) à deux dimensions :
+  $28\times28\times1$ pour un filtre $5\times5\times3$ sur une image $32\times32\times3$ (p.~6).
+  \item $K$ filtres (chacun avec ses poids et son biais) produisent $K$ cartes, empilées en une « nouvelle image » de
+  profondeur $K$ : 6 filtres $5\times5$ donnent $28\times28\times6$ (p.~8). La profondeur de sortie est $K$, pas $D_1$.
+  \item Keras : \code{Conv2D(K, kernel\_size=F, strides=S, padding=...)} ; le premier argument est le nombre de filtres.
+  Le noyau a la forme $(F,F,D_1,K)$, le biais la forme $(K,)$.
 \end{itemize}
 \end{definition}
 
-\begin{remarque}[corrélation croisée]\label{C4:correlation}
-La formule \ref{C4:conv} ne retourne pas le filtre : c'est une corrélation croisée (\emph{cross-correlation}) ; la
-convolution des mathématiques le retournerait de $180^\circ$ ($w_{K-1-u,\,K-1-v,\,c}$ à la place de $w_{u,v,c}$).
-Keras et les annales calculent sans retournement : on superpose le filtre tel qu'il est écrit.
+\begin{remarque}[corrélation croisée, p.~13]\label{C4:correlation}
+Les slides justifient le nom de la couche par la convolution de deux signaux,
+$f[x,y]*g[x,y]=\sum_{n_1}\sum_{n_2}f[n_1,n_2]\,g[x-n_1,\,y-n_2]$ : « elementwise multiplication and sum of a filter and the
+signal (image) ». Cette formule retourne le filtre de $180^\circ$ (indices $x-n_1$, $y-n_2$) ; la couche, elle, ne le
+retourne pas (formule \ref{C4:conv}) : c'est une corrélation croisée (\emph{cross-correlation}, terme standard). Keras
+et les annales calculent sans retournement : on superpose le filtre tel qu'il est écrit.
 \end{remarque}
 
-\section*{3. Taille de sortie}
+\begin{remarque}[une carte d'activation est une grille de neurones, p.~5 et 42]\label{C4:neurone}
+Le nombre $w\T x+b$ est la pré-activation d'un neurone ordinaire (fiche C1), relié seulement à un bloc
+$F\times F\times D_1$ de l'entrée. Une carte $28\times28$ est la sortie de $28\cdot28=784$ neurones qui partagent les
+mêmes $75$ poids et le même biais ; avec 6 filtres, $28\cdot28\cdot6=4\,704$ neurones pour $(75+1)\cdot6=456$ paramètres.
+Les neurones d'une couche FC sont reliés à tout le volume (p.~42). Le bloc vu par un neurone est son \emph{champ
+réceptif} (\emph{receptive field}) : terme standard, absent des slides du dossier.
+\end{remarque}
 
-\begin{proposition}[taille de sortie d'une convolution]\label{C4:taille}
-Pour une dimension d'entrée $N$ ($H$ ou $W$), un filtre de taille $K$, un padding $P$ de chaque côté et un stride $S$ :
+\begin{definition}[activation après la convolution, p.~9--10]\label{C4:relu}
+« ConvNet is a sequence of Convolution Layers, interspersed with activation functions » : après chaque convolution, on
+applique la fonction d'activation à \textbf{chaque case} de chaque carte, $a_{i,j,k}=\sigma(z_{i,j,k})$, le plus souvent
+$\relu(z)=\max(0,z)$. La forme est inchangée et il n'y a aucun paramètre. En Keras, c'est l'argument
+\code{activation=\str{relu}} de \code{Conv2D} (p.~54). Exemple des slides (p.~10) :
 \[
-  O=\floor*{\frac{N+2P-K}{S}}+1 .
+  32\times32\times3\;\xrightarrow{\ \text{6 filtres }5\times5\times3,\ \text{ReLU}\ }\;28\times28\times6
+  \;\xrightarrow{\ \text{10 filtres }5\times5\times6,\ \text{ReLU}\ }\;24\times24\times10 .
 \]
-Avec $F$ filtres, la sortie a la forme $O_H\times O_W\times F$.
+Sur l'exemple \ref{C4:ex-conv} : $\relu\begin{psmallmatrix}-3&2\\3&4\end{psmallmatrix}=\begin{psmallmatrix}0&2\\3&4\end{psmallmatrix}$.
+Sans activation non linéaire, un empilement de convolutions resterait affine (fiche C1).
+\end{definition}
+
+\section*{3. Taille de sortie (p.~15--30)}
+
+\begin{proposition}[taille de sortie d'une convolution, p.~26 et 35]\label{C4:taille}
+Pour une dimension d'entrée $N$, un filtre de taille $F$ et un stride $S$ : sans padding (p.~26), puis avec un zero
+padding $P$ de chaque côté (p.~35),
+\[
+  \text{Output size}=(N-F)/\text{stride}+1 ;\qquad
+  W_2=(W_1-F+2P)/S+1,\quad H_2=(H_1-F+2P)/S+1,\quad D_2=K .
+\]
+L'énoncé du Lab~4 écrit $O_n=\frac{N-F}{S}+1$ : c'est la formule de la p.~26, sans padding. Si la division ne tombe
+pas juste, le filtre « doesn't fit » (p.~25--26) : les slides écartent ce réglage. Keras ne refuse pas : il prend la
+partie entière inférieure (documentation Keras, hors slides), $O=\floor{(N+2P-F)/S}+1$ ; la fin de l'entrée n'est
+alors jamais lue.
 \end{proposition}
 \begin{idee}
-La fenêtre numéro $i$ couvre les indices $iS$ à $iS+K-1$ et doit tenir dans le volume paddé, de taille $N+2P$ : il faut
-$i\le (N+2P-K)/S$, d'où $i=0,1,\dots,\floor{(N+2P-K)/S}$. Si la division ne tombe pas juste, la fin n'est jamais lue.
+La fenêtre numéro $i$ couvre les indices $iS$ à $iS+F-1$, qui doivent tenir dans le volume paddé de taille $N+2P$ :
+$i\le(N+2P-F)/S$, soit $i=0,1,\dots,\floor{(N+2P-F)/S}$.
 \end{idee}
 
-\begin{definition}[padding \code{valid} et \code{same}]\label{C4:padding}\leavevmode
+\begin{definition}[zero padding ; \code{valid} et \code{same}, p.~27--30]\label{C4:padding}\leavevmode
 \begin{itemize}
-  \item \code{padding=\str{valid}} (valeur par défaut de Keras) : aucun zéro ajouté, $P=0$, donc $O=\floor{(N-K)/S}+1$.
-  Avec $S=1$ : $O=N-K+1$, chaque dimension perd $K-1$.
-  \item \code{padding=\str{same}} : Keras ajoute juste assez de zéros pour que $O=\ceil{N/S}$. Avec $S=1$, la taille est
-  conservée ($O=N$), ce qui correspond à $P=(K-1)/2$ pour $K$ impair ($K=3$ : $P=1$ ; $K=5$ : $P=2$). Avec $S=2$, la
-  taille est divisée par 2 (arrondie au-dessus) : elle n'est pas conservée.
-  \item Rôle du padding : garder la taille des cartes et faire compter les pixels du bord autant que les autres.
+  \item « Common to zero pad the border » (p.~27). Avec un stride 1, des filtres $F\times F$ et un padding
+  $P=(F-1)/2$, la taille spatiale est conservée (p.~29) : $F=3\Rightarrow P=1$ ; $F=5\Rightarrow P=2$ ;
+  $F=7\Rightarrow P=3$.
+  \item Pourquoi : sans padding, les volumes rétrécissent à chaque couche ($32\to28\to24$ avec des filtres $5\times5$) :
+  « shrinking too fast is not good, doesn't work well » (p.~30).
+  \item Keras (documentation) : \code{padding=\str{valid}}, valeur par défaut : $P=0$, donc $O=\floor{(N-F)/S}+1$ ; avec
+  $S=1$, chaque dimension perd $F-1$. \code{padding=\str{same}} : juste assez de zéros pour que $O=\ceil{N/S}$ ; avec
+  $S=1$ la taille est conservée, c'est le $P=(F-1)/2$ des slides ; avec $S=2$ elle est divisée par 2 (arrondie au-dessus).
 \end{itemize}
 \end{definition}
 
 \begin{exemple}[tailles de sortie]\label{C4:ex-tailles}\leavevmode
 \begin{center}\small
-\begin{tabular}{@{}cccclcl@{}}
+\begin{tabular}{@{}cccclll@{}}
 \toprule
-$N$ & $K$ & $P$ & $S$ & Calcul & $O$ & Commentaire\\
+$N$ & $F$ & $P$ & $S$ & Calcul & Sortie & Source\\
 \midrule
-32 & 3 & 0 & 1 & $32-3+1$ & 30 & \code{valid} : perte de $K-1=2$\\
-32 & 3 & 1 & 1 & $32+2-3+1$ & 32 & \code{same}\\
-8 & 3 & 0 & 2 & $\floor{5/2}+1=2+1$ & 3 & la dernière colonne n'est pas lue\\
-5 & 3 & 1 & 2 & $\floor{4/2}+1$ & 3 & $=\ceil{5/2}$\\
-224 & 7 & 3 & 2 & $\floor{223/2}+1=111+1$ & 112 & $=\ceil{224/2}$\\
+7 & 3 & 0 & 1 & $(7-3)/1+1$ & 5 & p.~20 et 26\\
+7 & 3 & 0 & 2 & $(7-3)/2+1$ & 3 & p.~23 et 26\\
+7 & 3 & 0 & 3 & $(7-3)/3+1=2{,}33$ & « doesn't fit » ; Keras : 2 & p.~25--26\\
+7 & 3 & 1 & 1 & $(7+2-3)/1+1$ & 7 & p.~28\\
+32 & 5 & 0 & 1 & $(32-5)/1+1$ & 28, puis 24 à la couche suivante & p.~6 et 30\\
+32 & 5 & 2 & 1 & $(32+2\cdot2-5)/1+1$ & 32 & p.~32\\
+227 & 11 & 0 & 4 & $(227-11)/4+1$ & 55 & p.~44 (AlexNet)\\
 \bottomrule
 \end{tabular}
 \end{center}
-Autres cas : $K=5$, $S=1$ donne $28\to24$ en \code{valid} et $28\to28$ en \code{same} ($P=2$) ; \code{same} avec $S=2$ donne
-$32\to16$, $13\to7$, $7\to4$.
+Keras, division non exacte : $N=8$, $F=3$, $S=2$ donne $\floor{5/2}+1=3$ (la dernière colonne n'est pas lue). Avec
+\code{padding=\str{same}} et $S=2$ : $32\to16$, $13\to7$, $7\to4$ ($O=\ceil{N/2}$).
 \end{exemple}
 
-\section*{4. Nombre de paramètres d'une couche de convolution}
+\section*{4. Nombre de paramètres et résumé de la couche CONV (p.~31--37)}
 
-\begin{proposition}[paramètres d'une couche \code{Conv2D}]\label{C4:params}
-Une couche de $F$ filtres $K\times K$ appliquée à une entrée de profondeur $C_{in}$ a
+\begin{proposition}[paramètres d'une couche de convolution, p.~34--35]\label{C4:params}
+Avec le partage des poids, une couche de $K$ filtres $F\times F$ sur une entrée de profondeur $D_1$ a $F\cdot F\cdot D_1$
+poids par filtre, soit $(F\cdot F\cdot D_1)\cdot K$ poids et $K$ biais (p.~35) :
 \[
-  (K\cdot K\cdot C_{in}+1)\cdot F\quad\text{paramètres}
+  (F\cdot F\cdot D_1+1)\cdot K\quad\text{paramètres.}
 \]
-($K\cdot K\cdot C_{in}$ poids et $1$ biais par filtre). Ce nombre ne dépend \textbf{ni de $H$ et $W$, ni du stride, ni du
-padding}. Sans biais (\code{use\_bias=False}) : $K\cdot K\cdot C_{in}\cdot F$.
+Énoncé du Lab~4 : $P_n=\bigl[(m\times n\times C_i)+1\bigr]\times C_o$ pour un filtre $m\times n$, $C_i$ canaux d'entrée et
+$C_o$ canaux de sortie : la même formule, avec $m=n=F$, $C_i=D_1$, $C_o=K$. Ce nombre ne dépend \textbf{ni de $W_1$ et
+$H_1$, ni du stride, ni du padding}. Sans biais (\code{use\_bias=False}) : $F\cdot F\cdot D_1\cdot K$.
 
-Rappels : une couche dense de $n_{in}$ entrées et $n_{out}$ neurones a $(n_{in}+1)\cdot n_{out}$ paramètres (annale 2025--2026,
-ex.~1 Q2) ; pooling, \emph{Flatten} (Q3), activation et dropout n'en ont aucun.
+Rappels : une couche dense a $(n_{in}+1)\cdot n_{out}$ paramètres (annale 2025--2026, ex.~1 Q2) ; pooling, \emph{Flatten}
+(Q3), activation et dropout n'en ont aucun.
 \end{proposition}
 
 \begin{exemple}[comptes de paramètres]\label{C4:ex-params}\leavevmode
 \begin{itemize}
-  \item \code{Conv2D(32, 3)} sur une image RVB ($C_{in}=3$) : $(3\cdot3\cdot3+1)\cdot32=28\cdot32=896$ ; sans biais, $864$.
-  \item \code{Conv2D(64, 3)} juste après ($C_{in}=32$ filtres précédents) : $(3\cdot3\cdot32+1)\cdot64=289\cdot64=18\,496$.
-  \item \code{Conv2D(10, 5)} sur une image en niveaux de gris ($C_{in}=1$) : $(5\cdot5\cdot1+1)\cdot10=260$.
+  \item Slides, p.~31--34 : entrée $32\times32\times3$, 10 filtres $5\times5$, stride 1, pad 2. Sortie $32\times32\times10$
+  (\ref{C4:ex-tailles}). Chaque filtre a $5\cdot5\cdot3+1=76$ paramètres (« +1 for bias »), la couche $76\cdot10=760$.
+  \item Lab~4 : \code{Conv2D(32, 3)} sur une image RVB ($D_1=3$) : $(3\cdot3\cdot3+1)\cdot32=28\cdot32=896$ (sans biais,
+  $864$) ; \code{Conv2D(64, 3)} juste après ($D_1=32$) : $(3\cdot3\cdot32+1)\cdot64=289\cdot64=18\,496$.
+  \item Convolution $1\times1$ (p.~37) : 32 filtres $1\times1\times64$ sur un volume $56\times56\times64$ donnent
+  $56\times56\times32$ ; chaque filtre fait un produit scalaire de dimension 64, soit $(1\cdot1\cdot64+1)\cdot32=2\,080$
+  paramètres (calcul par \ref{C4:params}). Elle change la profondeur, pas la taille spatiale.
 \end{itemize}
 \end{exemple}
+
+\begin{remarque}[résumé de la couche CONV et réglages courants, p.~35--36]\label{C4:resume-conv}
+La couche reçoit un volume $W_1\times H_1\times D_1$ et demande \textbf{quatre hyperparamètres} : nombre de filtres $K$,
+taille $F$, stride $S$, zero padding $P$. Sa sortie est donnée par \ref{C4:taille}, ses paramètres par \ref{C4:params} ; la
+$d$-ième tranche de profondeur de la sortie est la convolution du $d$-ième filtre sur l'entrée, décalée du $d$-ième biais.
+Réglages courants (p.~36) : $K$ puissance de 2 (32, 64, 128, 512) ; $(F,S,P)=(3,1,1)$, $(5,1,2)$, $(1,1,0)$ ; $F=5$,
+$S=2$ avec le $P$ qui convient (« whatever fits »).
+\end{remarque}
 
 \section*{5. Une convolution calculée à la main}
 
 \begin{exemple}[entrée $5\times5\times2$ déjà paddée, un filtre $3\times3\times2$, stride 2]\label{C4:ex-conv}
 L'image d'origine est $3\times3\times2$ ; le volume ci-dessous contient \textbf{déjà} le padding $P=1$ (cases grises), il
-ne faut pas en rajouter. Taille de sortie : $\floor{(5-3)/2}+1=2$, soit une carte $2\times2$ (un seul filtre).
+ne faut pas en rajouter. Taille de sortie : $(5-3)/2+1=2$, soit une carte $2\times2$ (un seul filtre).
 
 \begin{center}
 \begin{tikzpicture}[font=\small]
@@ -228,174 +307,266 @@ ne faut pas en rajouter. Taille de sortie : $\floor{(5-3)/2}+1=2$, soit une cart
 \text{canal 1 :}\ &\bigl(0\cdot0+0\cdot1+0\cdot0\bigr)+\bigl(0\cdot1+2\cdot(-1)+0\cdot0\bigr)+\bigl(0\cdot1+1\cdot0+1\cdot(-1)\bigr)=0-2-1=-3\\
 &z_{0,0}=\text{canal 0}+\text{canal 1}+\text{biais}=-1+(-3)+1=-3 .
 \end{align*}
-\textbf{Case $(0,1)$} : stride 2, la fenêtre saute de deux colonnes (tirets : lignes 0 à 2, colonnes 2 à 4).
-\begin{align*}
-\text{canal 0 :}\ &\bigl(0\cdot1+0\cdot0+0\cdot(-1)\bigr)+\bigl(2\cdot0+0\cdot1+0\cdot(-1)\bigr)+\bigl(1\cdot(-1)+2\cdot1+0\cdot0\bigr)=0+0+1=1\\
-\text{canal 1 :}\ &\bigl(0\cdot0+0\cdot1+0\cdot0\bigr)+\bigl(0\cdot1+1\cdot(-1)+0\cdot0\bigr)+\bigl(1\cdot1+0\cdot0+0\cdot(-1)\bigr)=0-1+1=0\\
-&z_{0,1}=1+0+1=2 .
-\end{align*}
-\textbf{Deuxième ligne de la sortie} : la fenêtre descend de deux lignes (lignes 2 à 4).
-Case $(1,0)$, colonnes 0 à 2 : canal 0 $\to1$, canal 1 $\to1$, d'où $z_{1,0}=1+1+1=3$.
-Case $(1,1)$, colonnes 2 à 4 : canal 0 $\to2$, canal 1 $\to1$, d'où $z_{1,1}=2+1+1=4$.
-Avec un second filtre, on referait le même calcul avec ses poids et son biais : la sortie serait $2\times2\times2$.
-En retournant le filtre de $180^\circ$ on trouverait $\begin{psmallmatrix}2&-3\\5&2\end{psmallmatrix}$ : ce n'est pas le
-calcul attendu (\ref{C4:correlation}).
+\textbf{Case $(0,1)$} : stride 2, la fenêtre saute de deux colonnes (tirets : lignes 0 à 2, colonnes 2 à 4) : canal 0
+$\to0+0+1=1$, canal 1 $\to0-1+1=0$, d'où $z_{0,1}=1+0+1=2$.
+\textbf{Deuxième ligne} : la fenêtre descend de deux lignes (lignes 2 à 4). Case $(1,0)$ : canal 0 $\to1$, canal 1
+$\to1$, d'où $z_{1,0}=1+1+1=3$. Case $(1,1)$ : canal 0 $\to2$, canal 1 $\to1$, d'où $z_{1,1}=2+1+1=4$.
+Un second filtre donnerait une seconde carte (sortie $2\times2\times2$). En retournant le filtre de $180^\circ$ on
+trouverait $\begin{psmallmatrix}2&-3\\5&2\end{psmallmatrix}$ : ce n'est pas le calcul attendu (\ref{C4:correlation}).
 \end{exemple}
 
-% À VÉRIFIER : l'énoncé du rattrapage 2025, ex. 3, ne donne pas le stride ; il se déduit des tailles (7x7 -> 3x3 avec K = 3).
+% À VÉRIFIER : l'énoncé du rattrapage 2025, ex. 3, ne donne pas le stride ; il se déduit des tailles (7x7 -> 3x3 avec F = 3).
+% La figure de cet exercice (démonstration animée de CS231n) ne figure dans aucune des 81 pages des slides CH4.
 \begin{alerte}[title={Attention à l'énoncé (rattrapage 2025, ex.~3)}]
-Figure reprise de la démonstration de convolution du cours CS231n de Stanford, en notation NumPy : \code{x[:,:,c]} est le
-canal $c$ de l'entrée, \code{w0[:,:,c]} la tranche $c$ du filtre \code{W0}, \code{o[:,:,k]} la carte du filtre numéro $k$.
+Figure reprise de la démonstration de convolution du cours CS231n, en notation NumPy : \code{x[:,:,c]} est le canal $c$ de
+l'entrée, \code{w0[:,:,c]} la tranche $c$ du filtre \code{W0}, \code{o[:,:,k]} la carte du filtre numéro $k$. Elle n'est
+pas dans les slides du dossier ; les p.~21--23 montrent le même cas de tailles (entrée $7\times7$, filtre $3\times3$,
+stride 2, sortie $3\times3$), sans valeurs.
 \begin{itemize}
-  \item « Input Volume (+pad 1) (7x7x3) » : le volume $7\times7$ affiché contient déjà la bordure de zéros (image
-  $5\times5\times3$). On ne rajoute pas de padding.
-  \item Le stride n'est pas écrit : il se déduit des tailles, $3=\floor{(7-3)/S}+1$ donne $S=2$.
+  \item « Input Volume (+pad 1) (7x7x3) » : le volume affiché contient déjà la bordure de zéros (image
+  $5\times5\times3$) ; on n'en rajoute pas. Le stride n'est pas écrit : $3=(7-3)/S+1$ donne $S=2$.
   \item Deux filtres $3\times3\times3$, donc une sortie $3\times3\times2$ : \code{o[:,:,0]} se calcule avec \code{W0} et
-  \code{b0}, \code{o[:,:,1]} avec \code{W1} et \code{b1}. Pas de ReLU : la sortie affichée contient des valeurs négatives.
+  \code{b0}, \code{o[:,:,1]} avec \code{W1} et \code{b1}. Pas de ReLU : la sortie garde ses valeurs négatives.
 \end{itemize}
 \end{alerte}
 
-\section*{6. Activation après la convolution}
+\section*{6. Couche de pooling (p.~38--41 et 56--62)}
 
-\begin{definition}[activation d'une carte]\label{C4:relu}
-Après la convolution, on applique la fonction d'activation à \textbf{chaque case} de chaque carte :
-$a_{i,j,k}=\sigma(z_{i,j,k})$, le plus souvent $\relu(z)=\max(0,z)$. La forme est inchangée et il n'y a aucun paramètre.
-En Keras, c'est l'argument \code{activation=\str{relu}} de \code{Conv2D}. Sur l'exemple \ref{C4:ex-conv} :
-$\relu\begin{psmallmatrix}-3&2\\3&4\end{psmallmatrix}=\begin{psmallmatrix}0&2\\3&4\end{psmallmatrix}$.
-Sans activation non linéaire, un empilement de convolutions resterait linéaire (affine avec les biais).
+\begin{definition}[couche de pooling, max pooling, p.~38--41]\label{C4:pooling}
+La couche de pooling « makes the representations smaller and more manageable » et « operates over each activation map
+independently » (p.~38) : une fenêtre $F\times F$ glisse avec un stride $S$ sur \textbf{chaque carte séparément} et est
+remplacée par une seule valeur, son maximum (\emph{max pooling}). Elle a \textbf{deux hyperparamètres}, $F$ et $S$
+(p.~40) ; réglages courants : $F=2$, $S=2$, ou $F=3$, $S=2$ (p.~41). Keras (p.~61) :
+\code{MaxPooling2D(pool\_size=(2, 2), strides=None, padding=\str{valid})}, où \code{strides=None} signifie
+\code{strides = pool\_size}. Avec la moyenne à la place du maximum : \emph{average pooling} (\code{AveragePooling2D} ;
+standard, absent des slides).
 \end{definition}
 
-\section*{7. Pooling}
+\begin{proposition}[forme de sortie, paramètres et rôle du pooling, p.~40 et 57]\label{C4:pool-taille}
+Pour un volume d'entrée $W_1\times H_1\times D_1$ (p.~40) :
+\[
+  W_2=(W_1-F)/S+1,\qquad H_2=(H_1-F)/S+1,\qquad D_2=D_1 .
+\]
+La profondeur ne change pas et la couche a \textbf{zéro paramètre} (« it computes a fixed function of the input ») ; on
+ne met en général pas de zero padding. Cas usuel $F=2$, $S=2$ : la taille est divisée par 2, par exemple
+$224\times224\times64\to112\times112\times64$ (p.~38). Dimension impaire : Keras prend la partie entière, $13\to6$,
+$7\to3$.
 
-\begin{definition}[max pooling, average pooling]\label{C4:pooling}
-Une couche de pooling fait glisser une fenêtre de côté \code{pool\_size} avec un stride \code{strides} (par défaut égal à
-\code{pool\_size}) sur \textbf{chaque canal séparément}, et la remplace par une seule valeur : son maximum (\emph{max
-pooling}, \code{MaxPooling2D}) ou sa moyenne (\emph{average pooling}, \code{AveragePooling2D}).
-\end{definition}
-
-\begin{proposition}[forme de sortie et paramètres du pooling]\label{C4:pool-taille}
-Pour une fenêtre de taille $p$ et un stride $S$, sans padding : $O=\floor{(N-p)/S}+1$ (formule \ref{C4:taille} avec
-$K=p$, $P=0$) et $H\times W\times C\mapsto O_H\times O_W\times C$. La profondeur ne change pas et la couche n'a
-\textbf{aucun paramètre}. Cas usuel $p=2$, $S=2$ : $O=\floor{N/2}$, par exemple $24\to12$ ; pour une dimension impaire, la
-dernière ligne ou colonne est ignorée : $13\to6$, $7\to3$.
-
-Rôle : réduire $H$ et $W$ (donc le calcul et la couche dense qui suit) et apporter un peu d'invariance aux petites
-translations, le maximum ne dépendant pas de la position exacte dans la fenêtre.
+Rôle (p.~57) : sous-échantillonner la représentation ; réduire le coût de calcul et le nombre de paramètres à apprendre
+(ceux de la couche dense qui suit, \ref{C4:ex-summary}) ; limiter l'overfitting ; donner une invariance aux petites
+translations (« basic translation invariance »).
 \end{proposition}
 
-\begin{exemple}[pooling $2\times2$, stride 2, sur une carte $4\times4$ : sortie $2\times2$]\label{C4:ex-pool}\leavevmode
+\begin{exemple}[pooling $2\times2$, stride 2, sur une carte $4\times4$ ; maximum : p.~39 et 59 ; moyenne : calcul ajouté]\label{C4:ex-pool}\leavevmode
 \begin{center}
 \begin{tikzpicture}[font=\small,>=Stealth]
   \matrix (G) [grille] {
-    |[cA]| 1 & |[cA]| 3 & |[cB]| 2 & |[cB]| 0\\
-    |[cA]| 4 & |[cA]| 2 & |[cB]| 1 & |[cB]| 1\\
-    |[cC]| 0 & |[cC]| 1 & |[cD]| 5 & |[cD]| 2\\
-    |[cC]| 2 & |[cC]| 6 & |[cD]| 3 & |[cD]| 4\\};
+    |[cA]| 1 & |[cA]| 1 & |[cB]| 2 & |[cB]| 4\\
+    |[cA]| 5 & |[cA]| 6 & |[cB]| 7 & |[cB]| 8\\
+    |[cC]| 3 & |[cC]| 2 & |[cD]| 1 & |[cD]| 0\\
+    |[cC]| 1 & |[cC]| 2 & |[cD]| 3 & |[cD]| 4\\};
   \matrix (M) [grille,nodes={minimum width=9.5mm},right=17mm of G,yshift=6.2mm] {
-    |[cA]| 4 & |[cB]| 2\\
-    |[cC]| 6 & |[cD]| 5\\};
+    |[cA]| 6 & |[cB]| 8\\
+    |[cC]| 3 & |[cD]| 4\\};
   \matrix (V) [grille,nodes={minimum width=9.5mm},right=17mm of G,yshift=-6.2mm] {
-    |[cA]| 2{,}5 & |[cB]| 1\\
-    |[cC]| 2{,}25 & |[cD]| 3{,}5\\};
+    |[cA]| 3{,}25 & |[cB]| 5{,}25\\
+    |[cC]| 2 & |[cD]| 2\\};
   \draw[->,thick] ([yshift=6.2mm]G.east) -- node[above]{\footnotesize max} (M.west);
   \draw[->,thick] ([yshift=-6.2mm]G.east) -- node[above]{\footnotesize moyenne} (V.west);
-  \node[right=2mm of M,anchor=west,font=\footnotesize] {$\max(1,3,4,2)=4$,\ $\max(2,0,1,1)=2$,\ $\max(0,1,2,6)=6$,\ $\max(5,2,3,4)=5$};
-  \node[right=2mm of V,anchor=west,font=\footnotesize] {$\frac{1+3+4+2}{4}=2{,}5$,\ $\frac{2+0+1+1}{4}=1$,\ $\frac{0+1+2+6}{4}=2{,}25$,\ $\frac{5+2+3+4}{4}=3{,}5$};
+  \node[right=2mm of M,anchor=west,font=\footnotesize] {$\max(1,1,5,6)=6$,\ $\max(2,4,7,8)=8$,\ $\max(3,2,1,2)=3$,\ $\max(1,0,3,4)=4$};
+  \node[right=2mm of V,anchor=west,font=\footnotesize] {$\frac{1+1+5+6}{4}=3{,}25$,\ $\frac{2+4+7+8}{4}=5{,}25$,\ $\frac{3+2+1+2}{4}=2$,\ $\frac{1+0+3+4}{4}=2$};
 \end{tikzpicture}
 \end{center}
 \end{exemple}
 
-\section*{8. Architecture type et lecture d'un \code{model.summary()}}
+\section*{7. Couche fully connected, architecture type et \code{model.summary()} (p.~42, 51 et 52--67)}
 
-\begin{definition}[architecture type d'un CNN de classification]\label{C4:archi}
+\begin{definition}[couche FC et architecture type d'un ConvNet, p.~42 et 51]\label{C4:archi}
+Une couche \emph{fully connected} (FC) « contains neurons that connect to the entire input volume, as in ordinary Neural
+Networks » (p.~42) : c'est une couche \code{Dense}. En Keras on la fait précéder de \code{Flatten} (p.~54), qui
+transforme le volume $H\times W\times D$ en un vecteur de $H\cdot W\cdot D$ valeurs, sans paramètre. Architecture type
+(p.~51) :
 \[
-  \bigl[\,\text{Conv}\to\text{ReLU}\to\text{Pool}\,\bigr]\times n\;\longrightarrow\;\text{Flatten}\;\longrightarrow\;
-  \text{Dense (ReLU)}\;\longrightarrow\;\text{Dense (softmax)}.
+  \bigl[\,(\text{CONV-RELU})*N\text{-POOL?}\,\bigr]*M\text{-}(\text{FC-RELU})*K,\ \text{SOFTMAX},
+  \qquad N\lesssim5,\quad M\text{ grand},\quad 0\le K\le2 .
 \]
-Au fil des blocs, $H$ et $W$ diminuent (pooling) et la profondeur augmente (de plus en plus de filtres).
-\emph{Flatten} transforme le volume $H\times W\times C$ en un vecteur de $H\cdot W\cdot C$ valeurs, sans paramètre ;
-la dernière couche dense a un neurone par classe.
+Ici $K$ compte les couches FC, pas les filtres. Le CNN du Lab~4, CONV -- POOL -- CONV -- POOL -- FC -- FC, correspond à
+$N=1$, $M=2$, $K=1$. Au fil des blocs, la taille spatiale diminue et la profondeur augmente ; la dernière couche a un
+neurone par classe. \textbf{Tendances} (p.~51) : des filtres plus petits et des réseaux plus profonds ; de moins en moins
+de couches POOL et FC (« just CONV ») ; ResNet et GoogLeNet remettent en cause ce schéma type.
 \end{definition}
 
-\begin{exemple}[formes et paramètres d'un petit CNN]\label{C4:ex-summary}
-Images $28\times28$ en niveaux de gris, 10 classes (exercice du type « rattrapage 2025, ex.~2 », autre modèle). Sous le
-code, le tableau affiché par \code{model.summary()}, complété par le calcul de chaque valeur.
+\begin{exemple}[formes et paramètres du CNN CIFAR-10 des slides, p.~66]\label{C4:ex-summary}
+Images $32\times32\times3$, 10 classes ; \code{padding} n'est pas donné : \code{valid}. Sous le code, le tableau de
+\code{model.summary()}, complété par le calcul de chaque valeur (même type d'exercice : rattrapage 2025, ex.~2).
 \begin{lstlisting}
-model = keras.Sequential([
-    layers.Input(shape=(28, 28, 1)),
-    layers.Conv2D(6, kernel_size=5, padding='valid', activation='relu'),
-    layers.MaxPooling2D(pool_size=(2, 2), strides=2),
-    layers.Conv2D(16, kernel_size=3, padding='same', activation='relu'),
-    layers.MaxPooling2D(pool_size=(2, 2), strides=2),
-    layers.Flatten(),
-    layers.Dense(32, activation='relu'),
-    layers.Dense(10, activation='softmax'),
-])
+model = models.Sequential()
+model.add(layers.Conv2D(32, (3, 3), activation='relu', input_shape=(32, 32, 3)))
+model.add(layers.MaxPooling2D((2, 2)))
+model.add(layers.Conv2D(64, (3, 3), activation='relu'))
+model.add(layers.MaxPooling2D((2, 2)))
+model.add(layers.Conv2D(64, (3, 3), activation='relu'))
+model.add(layers.Flatten())
+model.add(layers.Dense(64, activation='relu'))
+model.add(layers.Dense(10, activation='softmax'))
 \end{lstlisting}
 \begin{center}\footnotesize\setlength{\tabcolsep}{4pt}
 \begin{tabular}{@{}lllll@{}}
 \toprule
 \code{Layer (type)} & \code{Output Shape} & \code{Param \#} & Forme : calcul & Paramètres : calcul\\
 \midrule
-\code{conv2d (Conv2D)} & \code{(None, 24, 24, 6)} & \code{156} & $28-5+1=24$ ; $F=6$ & $(5\cdot5\cdot1+1)\cdot6$\\
-\code{max\_pooling2d (MaxPooling2D)} & \code{(None, 12, 12, 6)} & \code{0} & $\floor{(24-2)/2}+1=12$ & aucun\\
-\code{conv2d\_1 (Conv2D)} & \code{(None, 12, 12, 16)} & \code{880} & \code{same}, $S=1$ : $12$ ; $F=16$ & $(3\cdot3\cdot6+1)\cdot16$\\
-\code{max\_pooling2d\_1 (MaxPooling2D)} & \code{(None, 6, 6, 16)} & \code{0} & $\floor{(12-2)/2}+1=6$ & aucun\\
-\code{flatten (Flatten)} & \code{(None, 576)} & \code{0} & $6\cdot6\cdot16=576$ & aucun\\
-\code{dense (Dense)} & \code{(None, 32)} & \code{18,464} & 32 neurones & $(576+1)\cdot32$\\
-\code{dense\_1 (Dense)} & \code{(None, 10)} & \code{330} & 10 classes & $(32+1)\cdot10$\\
+\code{conv2d (Conv2D)} & \code{(None, 30, 30, 32)} & \code{896} & $(32-3)/1+1=30$ ; $K=32$ & $(3\cdot3\cdot3+1)\cdot32$\\
+\code{max\_pooling2d (MaxPooling2D)} & \code{(None, 15, 15, 32)} & \code{0} & $(30-2)/2+1=15$ & aucun\\
+\code{conv2d\_1 (Conv2D)} & \code{(None, 13, 13, 64)} & \code{18,496} & $(15-3)/1+1=13$ ; $K=64$ & $(3\cdot3\cdot32+1)\cdot64$\\
+\code{max\_pooling2d\_1 (MaxPooling2D)} & \code{(None, 6, 6, 64)} & \code{0} & $\floor{(13-2)/2}+1=6$ & aucun\\
+\code{conv2d\_2 (Conv2D)} & \code{(None, 4, 4, 64)} & \code{36,928} & $(6-3)/1+1=4$ ; $K=64$ & $(3\cdot3\cdot64+1)\cdot64$\\
+\code{flatten (Flatten)} & \code{(None, 1024)} & \code{0} & $4\cdot4\cdot64=1\,024$ & aucun\\
+\code{dense (Dense)} & \code{(None, 64)} & \code{65,600} & 64 neurones & $(1\,024+1)\cdot64$\\
+\code{dense\_1 (Dense)} & \code{(None, 10)} & \code{650} & 10 classes & $(64+1)\cdot10$\\
 \midrule
-\multicolumn{5}{@{}l@{}}{\code{Total params: 19,830}\quad$=156+880+18\,464+330$, tous entraînables (\code{Non-trainable params: 0})}\\
+\multicolumn{5}{@{}l@{}}{\code{Total params: 122,570}\quad$=896+18\,496+36\,928+65\,600+650$, tous entraînables (\code{Non-trainable params: 0})}\\
 \bottomrule
 \end{tabular}
 \end{center}
 \begin{itemize}
-  \item \code{None} est la taille du batch ; les tableaux des annales ne l'affichent pas (trois entiers par couche de
-  convolution ou de pooling, un seul après \emph{Flatten}).
-  \item Deuxième convolution : $C_{in}=6$, la profondeur de la carte qui entre, pas celle de l'image. La somme des lignes
-  doit redonner le total, que l'annale fournit.
-  \item Avec des images $32\times32\times1$, la dernière carte est $7\times7\times16$ (\emph{Flatten} : $784$) : les convolutions
-  gardent $156$ et $880$ paramètres, seule la première couche dense change, $(784+1)\cdot32=25\,120$ (total $26\,486$).
+  \item \code{None} est la taille du batch ; les annales ne l'affichent pas (trois entiers par couche de convolution ou
+  de pooling, un seul après \emph{Flatten}). La somme des lignes doit redonner le total.
+  \item Deuxième convolution : $D_1=32$, la profondeur de la carte qui entre, pas celle de l'image. Deuxième pooling :
+  $(13-2)/2+1=6{,}5$ ne tombe pas juste, Keras garde 6.
+  \item CNN du Lab~4 (partie~4) : mêmes quatre premières lignes, puis \emph{Flatten} $6\cdot6\cdot64=2\,304$,
+  \code{Dense(128)} $(2\,304+1)\cdot128=295\,040$, \code{Dense(10)} $1\,290$ : total $315\,722$. Avec
+  \code{padding=\str{same}} (cas du rattrapage 2025, ex.~2) : $32$, $16$, $16$, $8$, \emph{Flatten} $4\,096$, total $545\,098$.
+  \item Effet du pooling, réseau MNIST des slides : sans pooling (p.~54), \emph{Flatten} $24\cdot24\cdot64=36\,864$, total
+  $4\,738\,826$ ; avec un \code{MaxPooling2D} avant \emph{Flatten} (p.~65), $12\cdot12\cdot64=9\,216$, total $1\,199\,882$.
 \end{itemize}
 \end{exemple}
 
-\section*{9. Régularisation d'un CNN et compléments}
+\section*{8. Architectures étudiées (p.~43--50)}
 
-\begin{remarque}[dropout et data augmentation]\label{C4:regul}
-Les techniques de C3 s'appliquent telles quelles : le dropout, surtout après les couches denses de la fin
-(\code{Dropout(0.5)} : aucun paramètre, forme inchangée), et la \emph{data augmentation} d'images (rotations, symétries,
-recadrages, bruit ; slides CH3), qui apprend au réseau les invariances que la convolution n'a pas d'elle-même.
+\begin{remarque}[études de cas des slides]\label{C4:cas}\leavevmode
+\begin{center}\footnotesize\renewcommand{\arraystretch}{1.05}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{0.215\linewidth}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Réseau & Ce que les slides en disent\\
+\midrule
+LeNet-5 (LeCun et al., 1998), p.~1 et 43 & Filtres $5\times5$, stride 1 ; pooling (\emph{subsampling}) $2\times2$, stride 2 ;
+[CONV-POOL-CONV-POOL-CONV-FC]. Figure : $32\times32\to6@28\times28\to6@14\times14\to16@10\times10\to16@5\times5\to120\to84\to10$.\\
+AlexNet (Krizhevsky et al., 2012), p.~44 et 49 & Entrée $227\times227\times3$ ; CONV1 : 96 filtres $11\times11$, stride 4, d'où
+$(227-11)/4+1=55$ : sortie $55\times55\times96$ (et $(11\cdot11\cdot3+1)\cdot96=34\,944$ paramètres, par \ref{C4:params}).
+8 couches ; $16{,}4$~\% d'erreur top-5 sur ImageNet (ILSVRC 2012).\\
+ZFNet (Zeiler et Fergus, 2013), p.~45 & AlexNet avec CONV1 en $7\times7$, stride 2 (au lieu de $11\times11$, stride 4) et plus
+de filtres en CONV3, 4, 5 (512, 1024, 512 au lieu de 384, 384, 256). Erreur top-5 : $15{,}4$~\% $\to14{,}8$~\%.\\
+VGGNet (Simonyan et Zisserman, 2014), p.~46 & Uniquement des CONV $3\times3$ (stride 1, pad 1) et des MAX POOL $2\times2$
+(stride 2). Meilleur modèle : 16 couches à poids, 138 millions de paramètres ; $7{,}3$~\% d'erreur top-5.\\
+GoogLeNet (Szegedy et al., 2014), p.~47 & Module \emph{Inception} : convolutions $1\times1$, $3\times3$, $5\times5$ et max
+pooling $3\times3$ en parallèle, puis concaténation. 22 couches ; vainqueur d'ILSVRC 2014 ($6{,}7$~\%).\\
+ResNet (He et al., 2015), p.~48--50 & Connexions résiduelles (\ref{C4:residuel}) ; 152 couches ; vainqueur d'ILSVRC 2015
+($3{,}6$~\% d'erreur top-5).\\
+\bottomrule
+\end{tabularx}
+\end{center}
+« Revolution of depth » (p.~49), erreur top-5 sur ImageNet : $28{,}2$ (2010) et $25{,}8$ (2011), modèles peu profonds ;
+$16{,}4$ (AlexNet, 8 couches) ; $11{,}7$ (2013, 8 couches) ; $7{,}3$ (VGG, 19) ; $6{,}7$ (GoogLeNet, 22) ; $3{,}57$ (ResNet, 152).
 \end{remarque}
 
-\begin{horscours}[champ réceptif, convolution $1\times1$, global average pooling]\label{C4:hc-archi}\leavevmode
+\begin{definition}[connexion résiduelle, p.~50 ; Lab~4, partie~5]\label{C4:residuel}
+Dans un réseau « plain », deux couches empilées apprennent directement la transformation voulue $H(x)$. Dans un réseau
+résiduel, elles apprennent $F(x)$ et on leur ajoute l'entrée par un raccourci (\emph{skip connection}, identité) :
+\begin{center}
+\begin{tikzpicture}[>=Stealth,font=\footnotesize,bx/.style={draw,minimum height=5mm,inner sep=3pt}]
+  \node (x) {$x$};
+  \node[bx,right=9mm of x] (c1) {couche à poids};
+  \node[right=3mm of c1] (r1) {ReLU};
+  \node[bx,right=3mm of r1] (c2) {couche à poids};
+  \node[draw,circle,inner sep=1pt,right=11mm of c2] (p) {$+$};
+  \node[right=4mm of p] (r2) {ReLU};
+  \node[right=7mm of r2] (h) {$H(x)=F(x)+x$};
+  \coordinate (s) at ($(x.east)+(3mm,0)$);
+  \draw[->] (x)--(c1); \draw[->] (c1)--(r1); \draw[->] (r1)--(c2);
+  \draw[->] (c2)-- node[above]{$F(x)$} (p); \draw[->] (p)--(r2); \draw[->] (r2)--(h);
+  \draw[->,red!70!black] (s) -- ++(0,5.5mm) -| node[pos=0.25,above,inner sep=1.5pt]{identité $x$} (p);
+\end{tikzpicture}
+\end{center}
+Lab~4 (partie~5) : ces connexions répondent au \emph{vanishing gradient} des réseaux très profonds ; le bloc apprend une
+transformation résiduelle plutôt que directe, ce qui stabilise l'entraînement et permet des réseaux bien plus profonds.
+En Keras : \code{layers.add([x, bloc])} avec l'API fonctionnelle ; les deux tenseurs doivent avoir la même forme
+(\code{padding=\str{same}}, même nombre de filtres).
+\end{definition}
+
+\section*{9. Keras et compléments du Lab~4 (p.~52--81 ; Lab~4)}
+
+\begin{remarque}[du modèle \code{Sequential} à l'API fonctionnelle, p.~52--81]\label{C4:keras}\leavevmode
 \begin{itemize}
-  \item \emph{Champ réceptif} (\emph{receptive field}) : région de l'image dont dépend une case d'une carte ; il grandit
-  avec la profondeur (deux convolutions $3\times3$ empilées voient $5\times5$, trois voient $7\times7$).
-  \item \emph{Convolution $1\times1$} : combinaison linéaire des canaux en chaque position, $(C_{in}+1)\cdot F$ paramètres ;
-  elle change la profondeur, pas $H$ ni $W$.
-  \item \emph{Global average pooling} (\code{GlobalAveragePooling2D}) : moyenne de chaque carte entière,
-  $H\times W\times C\mapsto C$, sans paramètre ; à la place de \emph{Flatten}, il réduit beaucoup la couche dense qui suit.
+  \item \textbf{Modèle séquentiel} (p.~54, 65--67) : \code{model = Sequential()}, puis un \code{model.add(...)} par couche.
+  \textbf{Labels} : one-hot par \code{to\_categorical} avec \code{categorical\_crossentropy} (p.~53, 55, 66), ou entiers avec
+  \code{sparse\_categorical\_crossentropy} (p.~78 ; Lab~4) : même perte (\renvoi{C1.19}{C1:sortie}).
+  \item \textbf{Validation} : \code{validation\_split=0.2} (p.~78 ; Lab~4). Les p.~55 et 67 passent le jeu de test en
+  \code{validation\_data} : à éviter dès que la validation sert à choisir quelque chose (\renvoi{C3.6}{C3:split}).
+  \item \textbf{API fonctionnelle} (p.~69--75) : un modèle est un graphe orienté acyclique de couches.
+  \code{inputs = keras.Input(shape=(32, 32, 3))} (sans la taille du batch) ; appeler une couche sur un tenseur trace une
+  flèche, \code{x = layers.Dense(64, activation=\str{relu})(inputs)} ; enfin \code{keras.Model(inputs=inputs,
+  outputs=outputs)}. Elle gère les topologies non linéaires, les couches partagées, plusieurs entrées ou sorties : une
+  connexion résiduelle en a besoin (Lab~4, partie~5).
+  \item \textbf{Sauvegarde} (p.~79) : \code{model.save(...)} écrit architecture, poids, configuration de \code{compile} et
+  état de l'optimiseur ; \code{keras.models.load\_model(...)} le recrée (Lab~4 : \code{ModelCheckpoint}).
 \end{itemize}
+\end{remarque}
+
+\begin{remarque}[dropout et data augmentation, p.~63--67 ; Lab~4, partie~3]\label{C4:regul}
+Les techniques de C3 s'appliquent telles quelles. \textbf{Dropout} (p.~63) : des neurones tirés au hasard sont ignorés
+pendant l'entraînement ; le réseau dépend moins de poids particuliers et généralise mieux
+(\renvoi{C3.17}{C3:dropout}). Slides : \code{Dropout(0.25)} après le pooling, \code{Dropout(0.5)} après la couche dense
+(p.~65, 67) ; aucun paramètre, forme inchangée. \textbf{Data augmentation} (\renvoi{C3.20}{C3:augmentation}) : dans le
+Lab~4, des couches \code{RandomFlip}, \code{RandomRotation}, \code{RandomZoom}, \code{RandomContrast}, actives seulement à
+l'entraînement.
+\end{remarque}
+
+\begin{remarque}[batch normalization, global average pooling, transfer learning : Lab~4]\label{C4:hc-bn-tl}\leavevmode
+\begin{itemize}
+  \item \textbf{\code{BatchNormalization}} (parties 3, 5, 6) : placée entre la couche, sans activation, et la ReLU. Elle
+  normalise chaque canal (ou unité) sur le mini-batch, puis applique une échelle et un décalage appris ; au test, elle
+  utilise des moyennes mobiles (\renvoi{C3.35}{C3:batchnorm} ; détail hors slides). Keras : $4C$ paramètres pour $C$
+  canaux, dont $2C$ en \code{Non-trainable params} (moyenne et variance mobiles).
+  \item \textbf{\code{GlobalAveragePooling2D}} (parties 5 et 6) : moyenne de chaque carte entière,
+  $H\times W\times C\mapsto C$, sans paramètre. À la place de \emph{Flatten}, il réduit beaucoup la couche dense qui suit.
+  \item \textbf{Transfer learning} (partie~6) : réutiliser un modèle déjà entraîné sur un grand jeu de données
+  (DenseNet121 sur ImageNet), sans sa tête de classification (\code{include\_top=False}), et lui ajouter une nouvelle
+  tête. Poids de la base gelés (\code{layer.trainable = False} : \code{Non-trainable params}) ou ré-entraînés.
+\end{itemize}
+\end{remarque}
+
+\begin{horscours}[champ réceptif et petits filtres]\label{C4:hc-archi}
+Le \emph{champ réceptif} d'une case (\ref{C4:neurone}) grandit avec la profondeur : deux convolutions $3\times3$ empilées
+voient $5\times5$, trois voient $7\times7$, avec moins de poids par canal ($2\cdot9=18$ contre $25$) et plus de
+non-linéarités : argument habituel pour « des filtres plus petits, des réseaux plus profonds » (\ref{C4:archi}, VGGNet).
 \end{horscours}
 
-\begin{horscours}[batch normalization, transfer learning]\label{C4:hc-bn-tl}\leavevmode
+% À VÉRIFIER : slides CH4, p. 40 : « Requires three hyperparameters » alors que deux seulement sont listés (F et S).
+% À VÉRIFIER : slides CH4, p. 1 : « [LeNet-5, LeCun 1980] » ; p. 43 : « [LeCun et al., 1998] ».
+% À VÉRIFIER : slides CH4, p. 44 : « Input: 227x227x3 images » alors que la figure de l'article indique 224.
+\begin{alerte}[title={Attention aux slides}]
 \begin{itemize}
-  \item \emph{Batch normalization} : normalise chaque canal sur le mini-batch, puis applique une échelle et un décalage
-  appris. En Keras : $4C$ paramètres pour $C$ canaux, dont $2C$ en \code{Non-trainable params}.
-  \item \emph{Transfer learning} : on réutilise les convolutions d'un réseau pré-entraîné sur un grand jeu d'images, gelées
-  (\code{trainable = False}), et on n'entraîne qu'une nouvelle tête dense.
+  \item P.~40 : « requires three hyperparameters » pour le pooling, mais deux seulement sont listés, $F$ et $S$.
+  La lettre $K$ change de sens : nombre de filtres p.~35--36, nombre de couches FC p.~51.
+  \item P.~26 : $N=7$, $F=3$, stride 3 : « doesn't fit » ($2{,}33$) ; Keras renvoie 2. LeNet-5 est daté de 1980 p.~1
+  et de 1998 p.~43. P.~44, l'entrée d'AlexNet est $227\times227\times3$ alors que la figure indique 224 : avec 224,
+  $(224-11)/4+1=54{,}25$ ne tombe pas juste.
 \end{itemize}
-\end{horscours}
+\end{alerte}
 
 \begin{piege}
 \begin{itemize}
+  \item \textbf{Confondre $K$ et $F$} : dans \code{Conv2D(16, 3)}, $16$ est $K$ (nombre de filtres, profondeur de sortie)
+  et $3$ est $F$ (taille du filtre).
   \item \textbf{Oublier le biais} : $+1$ par filtre (les annales précisent que tous les neurones ont un \emph{intercept}).
-  \item \textbf{Oublier $C_{in}$} : le filtre a la profondeur de son entrée, soit le nombre de filtres de la convolution
-  précédente (dans \code{Conv2D(16, 3)}, $16$ est $F$, la profondeur de sortie, et $3$ la taille $K$).
-  \item Les paramètres d'une convolution ne dépendent ni de $H$ et $W$, ni du stride, ni du padding.
-  \item \code{padding=\str{same}} ne conserve la taille que si le stride vaut 1 ; sinon $O=\ceil{N/S}$.
-  \item Pooling : 0 paramètre, mais $H$ et $W$ changent (pas la profondeur) ; dimension impaire : partie entière ($13\to6$).
-  \item Taille après \emph{Flatten} : $H\cdot W\cdot C$ de la \textbf{dernière} carte, les trois facteurs. Ne pas compter \code{None}.
+  \item \textbf{Oublier $D_1$} : le filtre a la profondeur de son entrée, soit le nombre de filtres de la convolution
+  précédente ; $D_1=3$ ne vaut que pour la première couche, posée sur l'image RVB.
+  \item La formule $O_n$ du Lab~4 n'a ni padding ni partie entière : ajouter $2P$ si \code{padding=\str{same}}, et
+  arrondir en dessous ($13\to6$). \code{same} ne conserve la taille que si le stride vaut 1 ; sinon $O=\ceil{N/S}$.
+  \item Pooling : 0 paramètre ; la taille spatiale change, pas la profondeur. \code{BatchNormalization} : $4C$
+  paramètres, dont la moitié non entraînables. Stride, padding et taille de l'image ne changent pas \ref{C4:params}.
+  \item Après \emph{Flatten} : $H\cdot W\cdot D$ de la \textbf{dernière} carte, les trois facteurs, sans compter
+  \code{None}. Après \code{GlobalAveragePooling2D} : $D$ seulement.
   \item Convolution à la main : l'entrée de l'annale est \textbf{déjà paddée} ; avec un stride 2 la fenêtre saute de 2 cases,
   en largeur comme en hauteur ; on ne retourne pas le filtre ; on somme sur \textbf{tous} les canaux ; on ajoute le biais à
   la fin, une seule fois ; on garde les valeurs négatives si la ReLU n'est pas demandée.
@@ -404,11 +575,11 @@ recadrages, bruit ; slides CH3), qui apprend au réseau les invariances que la c
 
 \begin{liens}
 \begin{itemize}
-  \item \textbf{C1} : une case de carte est un neurone ordinaire (somme pondérée, biais, activation), restreint à une
-  fenêtre et à poids partagés ; compte $(n_{in}+1)\cdot n_{out}$ d'une couche dense ; sortie softmax.
-  \item \textbf{C2} : même règle de la chaîne ; (standard) le gradient d'un poids partagé est la somme sur toutes ses
-  positions, et le max pooling ne transmet le gradient qu'à la case du maximum.
-  \item \textbf{C3} : dropout, data augmentation, pénalité L2 et early stopping, comme pour un réseau dense.
+  \item \textbf{C1} : une case de carte est un neurone ordinaire, restreint à une fenêtre et à poids partagés ; compte
+  $(n_{in}+1)\cdot n_{out}$ d'une couche dense ; sortie softmax. \textbf{C2} : même règle de la chaîne ; (standard) le
+  gradient d'un poids partagé est la somme sur toutes ses positions, le max pooling ne le transmet qu'à la case du maximum.
+  \item \textbf{C3} : dropout, data augmentation, pénalités L1 et L2, early stopping, optimiseurs, tous réutilisés dans le
+  Lab~4. \textbf{M1} : compter paramètres et formes ; \textbf{M3} : convolution à la main ; fiche et corrigé du Lab~4.
 \end{itemize}
 \end{liens}
 

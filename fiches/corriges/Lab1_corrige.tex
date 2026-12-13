@@ -1,0 +1,547 @@
+\documentclass[11pt,a4paper]{article}
+\input{../preambule.tex}
+\usepackage{pgfplots}\pgfplotsset{compat=1.18}
+% ---------- Macros locales (propres à ce corrigé) ----------
+% Encadré local pour les résultats : cadre noir sobre, comme sur une copie
+\newtcolorbox{resultat}{enhanced,breakable,sharp corners,boxrule=0.5pt,colback=white,colframe=black,left=4pt,right=4pt,top=2pt,bottom=2pt}
+% \question{numéro}{rappel bref de la question}
+\newcommand{\question}[2]{\par\medskip\noindent\textbf{\ifx\relax#1\relax Question.\else Question~#1.\fi}~\textit{#2}\par\smallskip}
+% \besoin{hauteur} : saut de page s'il reste moins que cette hauteur sur la page (pas de titre isolé en bas de page)
+\newcommand{\besoin}[1]{\par\begingroup\dimen0=\pagegoal\advance\dimen0 by-\pagetotal
+  \ifdim\dimen0<#1\relax\newpage\fi\endgroup}
+% \sect{numéro de l'exercice dans le notebook}{titre}
+\newcommand{\sect}[2]{\besoin{6\baselineskip}\par\medskip\noindent{\large\bfseries #1 -- #2}\par\nopagebreak}
+% \partie{titre} : titre de partie, plus compact que \section*
+\newcommand{\partie}[1]{\besoin{9\baselineskip}\par\bigskip\noindent{\Large\bfseries #1}\par\nopagebreak\smallskip}
+\newcommand{\obs}{\textbf{Observation.}~}
+\newcommand{\expl}{\textbf{Explication.}~}
+% Réglages locaux : code un peu plus petit, listes et encadrés serrés, style commun des courbes.
+\lstset{basicstyle=\ttfamily\footnotesize,aboveskip=3pt,belowskip=1pt,lineskip=-0.6pt}
+\setlist{itemsep=0pt,topsep=1pt,parsep=0pt}
+\tcbset{before skip=4pt,after skip=4pt}
+\setlength{\medskipamount}{4pt plus 1pt minus 1pt}\setlength{\smallskipamount}{2pt plus 1pt}\setlength{\parskip}{2pt}
+\pgfplotsset{courbes/.style={width=\linewidth,height=3.6cm,axis lines=left,grid=major,grid style={gray!25},
+  tick label style={font=\scriptsize},label style={font=\scriptsize},title style={font=\footnotesize,yshift=-4pt},
+  legend style={font=\scriptsize,draw=none,fill=white,fill opacity=0.85,text opacity=1,inner sep=1pt},
+  legend cell align=left,every axis plot/.append style={thick,mark=none},
+  /pgf/number format/use comma,/pgf/number format/1000 sep={\,}}}
+\begin{document}
+\fiche{Lab1}{Corrigé -- Lab 1 : DNN avec Keras}{Lab 1 -- Regression and classification with a DNN}
+
+\textit{Énoncé : \code{exercices/Lab1\_DNN\_todo.ipynb}. À lire après avoir cherché. Correction officielle absente du
+dossier : corrigé établi à partir de l'énoncé et de la fiche C1. Tout le code imprimé ici a été exécuté tel quel (Keras
+3.16, TensorFlow 2.22, sur processeur). CIFAR-10 et Fashion-MNIST viennent de \code{keras.datasets}. Le fichier
+\code{BostonHousing.csv} du notebook n'est pas dans le dossier : il a été reconstitué à partir de
+\code{keras.datasets.boston\_housing} (le même jeu : 506 lignes, 13 variables et \code{medv}). Les valeurs données
+« dans notre exécution » dépendent du tirage aléatoire et changent d'une exécution à l'autre ; les formes, les nombres
+de paramètres et les nombres de mises à jour sont exacts. Renvois : « C1.28 » = fiche C1, énoncé n°28. Ce qui est
+propre à Keras vient de sa documentation (hors slides).}
+
+% À VÉRIFIER : notebook, numérotation des exercices : partie 1, « Exe 1, Exe 2, Exo4, Exe 5, ..., Exe 10 » (pas d'Exe 3) ;
+% partie 2, la numérotation repart de 1 et va jusqu'à 13 (« Exo 9 », « Exo12 », « Exe13 ») ; puis un devoir sans numéro.
+\begin{alerte}
+\textbf{Numérotation.} Dans la partie 1, le notebook passe de « Exe 2 » à « Exo4 » : il n'y a pas d'exercice 3. Dans la
+partie 2, la numérotation repart de 1 et va jusqu'à 13 ; tout le code y est fourni. Les \code{\# TODO} à compléter sont
+dans la partie 1 (Exe 2, 4, 6, 7, 9, 10). Le devoir final (Fashion-MNIST) n'a pas de numéro. On garde ici les numéros du
+notebook.
+\end{alerte}
+
+% =====================================================================
+\partie{Partie 1 -- Régression : Boston Housing (« Regression with DNN »)}
+
+\sect{Préparation}{imports et chargement des données (code fourni)}
+\begin{lstlisting}
+import numpy as np, pandas as pd, matplotlib.pyplot as plt
+import keras
+from keras import models, layers
+from keras.callbacks import EarlyStopping, ModelCheckpoint
+from keras.models import load_model
+keras.utils.set_random_seed(42)                    # graine fixée, pour retrouver les mêmes valeurs
+data = pd.read_csv('BostonHousing.csv', sep=',', header=0)
+print('Missing Data : ', data.isna().sum().sum(), '  Shape is : ', data.shape)
+\end{lstlisting}
+\obs Le tableau a 506 lignes et 14 colonnes, sans valeur manquante : 13 variables décrivent un quartier (taux de
+criminalité \code{crim}, nombre moyen de pièces \code{rm}, taxe foncière \code{tax}…) et la cible \code{medv} est le prix
+médian des logements, en \textbf{milliers de dollars} (de $5{,}0$ à $50{,}0$ ; moyenne $22{,}53$).
+
+\emph{Remarque sur l'énoncé} : le notebook charge le fichier par \code{files.upload()} puis par \code{drive.mount()}, deux
+moyens propres à Google Colab ; un seul suffit, et hors de Colab on lit simplement le fichier local.
+
+\sect{Exe 1}{Data preparation (code fourni)}
+\question{}{Mélanger les données, en garder 70~\% pour l'entraînement et 30~\% pour le test ; séparer les entrées
+\code{x} de la cible \code{y} ; vérifier les formes.}
+\begin{lstlisting}
+data       = data.sample(frac=1., axis=0)          # mélange les 506 lignes
+data_train = data.sample(frac=0.7, axis=0)         # 70 % des lignes pour l'entraînement
+data_test  = data.drop(data_train.index)           # les autres lignes pour le test
+x_train = data_train.drop('medv', axis=1)          # les 13 variables
+y_train = data_train['medv']                       # la cible : le prix
+x_test  = data_test.drop('medv', axis=1)
+y_test  = data_test['medv']
+\end{lstlisting}
+\obs \code{x\_train} : \code{(354, 13)} ; \code{y\_train} : \code{(354,)} ; \code{x\_test} : \code{(152, 13)} ;
+\code{y\_test} : \code{(152,)}.
+
+\expl \code{sample(frac=0.7)} tire $506\times0{,}7=354{,}2$ lignes, arrondi à 354 ; \code{drop} retire ces lignes du tableau :
+il en reste 152. On mélange avant de couper pour que les deux jeux suivent la même distribution. La colonne \code{medv}
+est séparée des 13 autres : le réseau apprend la fonction qui va de \code{x} vers \code{y}.
+% À VÉRIFIER : notebook, cellule « Exe 1 » : « Use 70% of the data for training and 30% for validation. The dataset is
+% shuffled and shared between learning and testing. » Un seul jeu de 30 % : validation (Exe 6, 10) et test (Exe 7, 10).
+
+\emph{Remarque sur l'énoncé} : le texte annonce 30~\% « for validation », puis parle de « testing ». Il n'y a qu'un jeu de
+30~\%, appelé \code{x\_test}, qui servira à la fois de validation (Exe 6 et 10) et de test (Exe 7 et 10) : voir Exe 6.
+
+\sect{Exe 2}{Data normalization}
+\question{}{Centrer et réduire chaque variable avec la moyenne et l'écart-type du jeu d'entraînement ; convertir les
+quatre tableaux en tableaux NumPy.}
+\begin{lstlisting}
+mean = x_train.mean()                              # une moyenne par colonne, sur le train seulement
+std  = x_train.std()                               # un écart-type par colonne, sur le train
+x_train = (x_train - mean) / std
+x_test  = (x_test  - mean) / std                   # mêmes mean et std que pour le train
+x_train, y_train = np.array(x_train), np.array(y_train)      # DataFrame -> tableaux NumPy
+x_test,  y_test  = np.array(x_test),  np.array(y_test)
+\end{lstlisting}
+\obs Avant : des échelles très différentes (\code{nox} va de $0{,}385$ à $0{,}871$, \code{tax} de $188$ à
+$711$). Après : chaque colonne de \code{x\_train} a une moyenne $0$ et un écart-type $1$. Dans notre exécution, les
+colonnes de \code{x\_test} ont des moyennes entre $-0{,}19$ et $0{,}21$ et des écarts-types entre
+$0{,}65$ et $1{,}23$ : c'est normal, on leur applique les statistiques du train.
+
+\expl \textbf{Pourquoi normaliser} (argument standard, hors slides). Sans normalisation, les variables de grande échelle
+dominent les pré-activations et les gradients, et un même learning rate convient mal à tous les poids
+(\renvoi{C1.21}{C1:gd}, \renvoi{C3.25}{C3:difficultes}). \textbf{Pourquoi les statistiques du train.} Le jeu de test
+représente des données inconnues pendant l'entraînement : utiliser sa moyenne ou son écart-type ferait entrer de
+l'information du test dans la préparation du modèle, et l'évaluation ne serait plus honnête (\renvoi{C3.6}{C3:split}). De
+plus, une même valeur brute doit être transformée de la même façon partout. \textbf{Dernières lignes} : Keras attend des
+tableaux NumPy ; la cible \code{y} n'est pas normalisée, donc les erreurs se liront directement en milliers de dollars.
+
+\sect{Exo 4}{Model design}
+\question{}{Écrire \code{build\_model(shape)} : deux couches cachées de 64 unités ReLU, une sortie linéaire d'une unité ;
+perte MSE, métrique MAE, optimiseur \code{'rmsprop'}.}
+\begin{lstlisting}
+def build_model(shape):
+    model = models.Sequential()
+    model.add(layers.Input(shape))
+    model.add(layers.Dense(64, activation='relu'))
+    model.add(layers.Dense(64, activation='relu'))
+    model.add(layers.Dense(1))                     # pas d'activation : sortie linéaire
+    model.compile(optimizer='rmsprop', loss='mse', metrics=['mae'])
+    return model
+\end{lstlisting}
+\expl \textbf{Sortie linéaire} : la cible est un réel non borné (un prix), qu'une sigmoid enfermerait dans $]0,1[$ ; la
+couche \code{Dense(1)} sans activation renvoie $\yhat=z$ (\renvoi{C1.19}{C1:sortie}). \textbf{Perte MSE} : la moyenne des
+$(\yhat-y)^2$ est différentiable partout et pénalise fortement les grosses erreurs (\renvoi{C1.17}{C1:pertes}) ; c'est elle
+que l'optimiseur minimise. \textbf{Métrique MAE} : la moyenne des $|\yhat-y|$ est dans l'unité de la cible, donc lisible ;
+une métrique est seulement suivie, elle n'entre pas dans le gradient. \textbf{Optimiseur} : \code{'rmsprop'}, donné par son
+nom, est pris avec ses réglages par défaut (\renvoi{C3.28}{C3:rmsprop}).
+
+\sect{Exe 5}{Model building (code fourni)}
+\question{}{Créer le modèle pour 13 variables et afficher son résumé.}
+\begin{lstlisting}
+model = build_model((13,))
+model.summary()
+\end{lstlisting}
+Une couche \code{Dense} a $(n_{\text{in}}+1)\,n_{\text{out}}$ paramètres et une sortie \code{(None, n\_out)}
+(\renvoi{C1.28}{C1:params}) :
+\begin{resultat}\small\centering
+\begin{tabular}{@{}llll@{}}
+Couche & Forme de sortie & Paramètres & Calcul\\
+\midrule
+\code{dense (Dense)} & \code{(None, 64)} & $896$ & $(13+1)\times64$ : $13\times64$ poids et 64 biais\\
+\code{dense\_1 (Dense)} & \code{(None, 64)} & $4\,160$ & $(64+1)\times64$ : $64\times64$ poids et 64 biais\\
+\code{dense\_2 (Dense)} & \code{(None, 1)} & $65$ & $(64+1)\times1$ : 64 poids et 1 biais\\
+\midrule
+Total & & $\mathbf{5\,121}$ & $896+4\,160+65$, tous entraînables\\
+\end{tabular}
+\end{resultat}
+\code{(13,)} est la forme d'\emph{un} exemple ; \code{None} est la taille du batch, laissée libre. La couche \code{Input}
+n'a pas de paramètre.
+
+\sect{Exe 6}{Model fitting}
+\question{}{Entraîner le modèle pendant 60 epochs, le jeu de test servant de jeu de validation ; garder l'historique.}
+\begin{lstlisting}
+history = model.fit(x_train, y_train, epochs=60, validation_data=(x_test, y_test))
+\end{lstlisting}
+\expl À chaque epoch, \code{fit} mélange le jeu d'entraînement et le découpe en batchs de 32 exemples (valeur par
+défaut). Pour chaque batch : passe avant, calcul de la perte, rétropropagation, mise à jour des poids
+(\renvoi{C1.24}{C1:boucle}). Il y a donc $\lceil354/32\rceil=12$ mises à jour par epoch (11 batchs de 32 et un de 2), soit
+$720$ en 60 epochs (\renvoi{C1.23}{C1:epoch}). Avec \code{validation\_data}, la perte et la MAE sont aussi calculées sur
+ces données à la fin de chaque epoch, \textbf{sans} mise à jour des poids : ce sont \code{val\_loss} et \code{val\_mae}.
+% À VÉRIFIER : notebook, « Exe 6 » : « Fit the model on the train set with the test set as the validation set ».
+\begin{alerte}
+L'énoncé valide sur le jeu de test, puis lit sur ce même jeu le « meilleur résultat » (Exe 8) et s'en sert pour arrêter
+l'entraînement (Exe 10). Un jeu qui sert à choisir une epoch ou un modèle n'est plus un jeu de test : le score annoncé
+est optimiste. Il faudrait trois jeux (\renvoi{C3.6}{C3:split}) : par exemple \code{validation\_split=0.2} dans \code{fit},
+qui prélève la validation sur le train, et une seule évaluation sur le test, à la fin.
+\end{alerte}
+
+\sect{Exe 7}{Model evaluation}
+\question{}{Donner la perte et la MAE du modèle sur le jeu de test.}
+\begin{lstlisting}
+score = model.evaluate(x_test, y_test, verbose=0)  # [loss, mae] : la perte, puis les métriques
+\end{lstlisting}
+\obs Dans notre exécution : \code{score[0]} $=12{,}85$ (MSE) et \code{score[1]} $=2{,}411$ (MAE).
+
+\expl \code{evaluate} fait une passe avant sur les données fournies, sans modifier les poids, et renvoie la perte puis
+les métriques, dans l'ordre de \code{compile}. Une MAE de $2{,}411$ signifie une erreur moyenne d'environ
+$2\,410$~\$ sur un prix, soit environ $11$~\% du prix moyen. La racine de la MSE,
+$\sqrt{12{,}85}\approx3{,}58$, est plus grande que la MAE : le carré donne plus de poids aux grosses erreurs.
+Ces deux valeurs sont celles de \code{val\_loss} et \code{val\_mae} à la dernière epoch : mêmes données, mêmes poids.
+
+\sect{Exe 8}{Training history (code fourni)}
+\question{}{Quel est le meilleur résultat obtenu pendant l'entraînement ?}
+\begin{lstlisting}
+df = pd.DataFrame(data=history.history)            # colonnes : loss, mae, val_loss, val_mae
+print("min( val_mae ) : {:.4f}".format(min(history.history["val_mae"])))
+best_epoch = int(np.argmin(history.history["val_mae"])) + 1    # epochs comptées à partir de 1
+\end{lstlisting}
+\obs \code{history.history} est un dictionnaire de quatre listes de 60 valeurs, une par epoch. Dans notre exécution
+(figure~1, à gauche), \code{val\_mae} vaut $21{,}88$ à l'epoch 1, $4{,}43$ à l'epoch 10,
+$3{,}12$ à l'epoch 20, $2{,}53$ à l'epoch 40 et $2{,}411$ à l'epoch 60 : le minimum est atteint
+à la dernière epoch. La MAE d'entraînement finit à $2{,}126$. Le notebook distribué affiche $2{,}3227$ pour un
+autre tirage.
+
+\expl Au début, la MAE est proche du prix moyen : le réseau prédit à peu près 0. Elle chute ensuite vite, puis
+lentement. Ici les deux courbes baissent encore à l'epoch 60 et restent proches : pas d'overfitting visible. On le
+reconnaîtrait à une \code{val\_mae} qui remonte alors que la \code{mae} d'entraînement baisse toujours
+(\renvoi{C3.7}{C3:courbes}). Le « meilleur résultat » est le minimum de \code{val\_mae} ; son epoch est
+\code{np.argmin(...) + 1}.
+
+\begin{figure}[!ht]
+\begin{minipage}[t]{0.495\linewidth}
+\begin{tikzpicture}
+\begin{axis}[courbes,xlabel={epoch},ylabel={MAE},xmin=1,xmax=60,ymin=1.5,ymax=8,
+  title={Exe 6 à 8 : sans dropout},legend pos=north east]
+\addplot[blue!70!black] coordinates {(1,9.000) (2,9.000) (3,9.000) (4,9.000) (5,9.000) (6,9.000) (7,7.154) (8,5.839) (9,5.135) (10,4.638) (11,4.255) (12,3.971) (13,3.746) (14,3.573) (15,3.434) (16,3.326) (17,3.230) (18,3.145) (19,3.066) (20,2.991) (21,2.924) (22,2.863) (23,2.810) (24,2.767) (25,2.726) (26,2.690) (27,2.655) (28,2.621) (29,2.591) (30,2.564) (31,2.537) (32,2.514) (33,2.491) (34,2.469) (35,2.449) (36,2.430) (37,2.410) (38,2.391) (39,2.375) (40,2.360) (41,2.344) (42,2.330) (43,2.315) (44,2.301) (45,2.287) (46,2.274) (47,2.262) (48,2.250) (49,2.236) (50,2.225) (51,2.214) (52,2.203) (53,2.192) (54,2.181) (55,2.171) (56,2.161) (57,2.154) (58,2.143) (59,2.134) (60,2.126)}; \addlegendentry{\texttt{mae} (train)}
+\addplot[red!75!black] coordinates {(1,9.000) (2,9.000) (3,9.000) (4,9.000) (5,9.000) (6,8.699) (7,6.845) (8,5.631) (9,4.949) (10,4.432) (11,4.077) (12,3.823) (13,3.668) (14,3.563) (15,3.475) (16,3.393) (17,3.319) (18,3.249) (19,3.184) (20,3.123) (21,3.070) (22,3.028) (23,2.987) (24,2.946) (25,2.906) (26,2.867) (27,2.830) (28,2.795) (29,2.759) (30,2.727) (31,2.698) (32,2.671) (33,2.650) (34,2.628) (35,2.607) (36,2.586) (37,2.568) (38,2.553) (39,2.540) (40,2.528) (41,2.517) (42,2.506) (43,2.497) (44,2.488) (45,2.481) (46,2.474) (47,2.469) (48,2.462) (49,2.457) (50,2.451) (51,2.447) (52,2.442) (53,2.437) (54,2.434) (55,2.431) (56,2.427) (57,2.423) (58,2.420) (59,2.417) (60,2.411)}; \addlegendentry{\texttt{val\_mae}}
+\end{axis}
+\end{tikzpicture}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.495\linewidth}
+\begin{tikzpicture}
+\begin{axis}[courbes,xlabel={epoch},ylabel={perte (MSE)},xmin=1,xmax=145,ymin=0,ymax=120,
+  title={Exe 10 : dropout et early stopping},legend pos=north east,legend columns=2]
+\addplot[blue!70!black] coordinates {(1,130.000) (2,130.000) (3,130.000) (4,130.000) (5,130.000) (6,130.000) (7,130.000) (8,130.000) (9,130.000) (10,130.000) (11,130.000) (12,130.000) (13,130.000) (14,130.000) (15,130.000) (16,130.000) (17,130.000) (18,124.821) (19,110.451) (20,90.248) (21,91.135) (22,79.887) (23,80.613) (24,73.894) (25,84.392) (26,72.463) (27,73.504) (28,59.021) (29,60.868) (30,65.199) (31,55.821) (32,72.219) (33,62.905) (34,59.375) (35,54.545) (36,54.033) (37,58.914) (38,61.248) (39,54.617) (40,54.441) (41,62.322) (42,55.592) (43,47.423) (44,47.301) (45,49.712) (46,57.184) (47,45.738) (48,53.493) (49,47.190) (50,49.818) (51,52.609) (52,49.215) (53,50.003) (54,47.806) (55,48.415) (56,49.012) (57,48.465) (58,46.449) (59,53.664) (60,46.504) (61,52.018) (62,49.136) (63,47.221) (64,44.831) (65,46.317) (66,37.861) (67,44.360) (68,46.246) (69,47.763) (70,48.280) (71,40.145) (72,42.006) (73,47.472) (74,42.233) (75,38.417) (76,47.970) (77,42.499) (78,35.037) (79,42.569) (80,46.587) (81,43.122) (82,41.046) (83,43.433) (84,42.312) (85,44.234) (86,49.279) (87,44.065) (88,41.113) (89,41.862) (90,38.586) (91,38.176) (92,43.010) (93,43.049) (94,36.924) (95,41.085) (96,39.992) (97,40.057) (98,38.050) (99,38.428) (100,48.295) (101,42.346) (102,38.089) (103,42.641) (104,37.839) (105,39.825) (106,35.336) (107,33.085) (108,41.717) (109,43.769) (110,43.429) (111,39.897) (112,35.032) (113,42.299) (114,38.504) (115,35.275) (116,39.141) (117,35.285) (118,45.711) (119,38.485) (120,42.275) (121,36.369) (122,35.731) (123,36.109) (124,42.739) (125,37.762) (126,42.251) (127,36.561) (128,39.052) (129,36.425) (130,34.218) (131,40.506) (132,32.754) (133,37.093) (134,37.904) (135,32.544) (136,41.339) (137,36.090) (138,37.315) (139,34.973) (140,41.201) (141,35.105) (142,34.567) (143,36.016) (144,34.509) (145,34.638)}; \addlegendentry{\texttt{loss} (train)}
+\addplot[red!75!black] coordinates {(1,130.000) (2,130.000) (3,130.000) (4,130.000) (5,130.000) (6,130.000) (7,130.000) (8,130.000) (9,130.000) (10,130.000) (11,130.000) (12,130.000) (13,130.000) (14,130.000) (15,130.000) (16,130.000) (17,114.666) (18,99.214) (19,83.693) (20,72.662) (21,63.412) (22,57.101) (23,52.081) (24,46.175) (25,43.190) (26,41.932) (27,40.151) (28,35.822) (29,35.017) (30,33.754) (31,32.904) (32,35.643) (33,33.361) (34,33.085) (35,29.771) (36,28.842) (37,27.695) (38,29.167) (39,30.200) (40,28.406) (41,28.666) (42,28.150) (43,26.404) (44,26.781) (45,26.589) (46,27.351) (47,27.609) (48,26.280) (49,23.431) (50,24.556) (51,24.200) (52,24.720) (53,23.623) (54,23.211) (55,21.844) (56,22.934) (57,23.487) (58,21.325) (59,22.596) (60,22.350) (61,23.695) (62,22.637) (63,20.904) (64,21.105) (65,22.714) (66,21.315) (67,20.116) (68,20.289) (69,21.478) (70,22.705) (71,21.032) (72,20.532) (73,20.139) (74,19.202) (75,20.940) (76,20.932) (77,20.962) (78,21.432) (79,20.892) (80,22.526) (81,19.652) (82,18.108) (83,18.382) (84,19.054) (85,18.269) (86,17.936) (87,20.592) (88,19.450) (89,17.819) (90,18.100) (91,17.893) (92,18.556) (93,18.868) (94,18.257) (95,20.273) (96,17.373) (97,17.815) (98,18.681) (99,17.274) (100,16.938) (101,19.623) (102,19.059) (103,17.871) (104,17.453) (105,18.310) (106,17.043) (107,17.280) (108,17.989) (109,18.978) (110,18.365) (111,16.798) (112,17.328) (113,18.387) (114,18.911) (115,17.609) (116,17.074) (117,16.204) (118,16.790) (119,17.585) (120,18.970) (121,17.765) (122,16.679) (123,17.773) (124,19.119) (125,15.961) (126,16.787) (127,17.598) (128,17.692) (129,19.406) (130,16.768) (131,19.272) (132,18.393) (133,17.000) (134,17.011) (135,16.597) (136,18.681) (137,16.583) (138,17.728) (139,16.537) (140,18.460) (141,16.004) (142,18.045) (143,16.381) (144,17.020) (145,17.327)}; \addlegendentry{\texttt{val\_loss}}
+\draw[dashed] (axis cs:125,0)--(axis cs:125,68) node[above,font=\scriptsize,inner sep=1pt]{epoch 125};
+\end{axis}
+\end{tikzpicture}
+\end{minipage}
+
+{\small\textit{Figure 1 -- Courbes de notre exécution. Les premières epochs, très hautes, sortent du cadre.}}
+\end{figure}
+
+\sect{Exe 9}{Model prediction}
+\question{}{Prédire le prix d'une maison donnée et le comparer au prix réel ($10{,}4$).}
+\begin{lstlisting}
+my_house = [ 1.26425925, -0.48522739,  1.0436489 , -0.23112788,  1.37120745,
+       -2.14308942,  1.13489104, -1.06802005,  1.71189006,  1.57042287,
+        0.77859951,  0.14769795,  2.7585581 ]
+real_price = 10.4
+my_house = np.array(my_house).reshape(1, 13)       # un lot d'une seule maison : forme (1, 13)
+predictions = model.predict(my_house)              # forme (1, 1)
+print("Prediction : {:.2f} K$".format(predictions[0][0]))
+\end{lstlisting}
+\obs Dans notre exécution : prédiction de $8{,}69$ milliers de dollars pour un prix réel de $10{,}4$, soit une erreur de
+$1{,}71$ (environ $1\,710$~\$), du même ordre que la MAE du modèle.
+
+\expl Un modèle Keras traite toujours un \textbf{lot} d'exemples : la première dimension est le nombre d'exemples. La
+liste de 13 nombres devient donc un tableau de forme \code{(1, 13)}, et la sortie a la forme \code{(1, 1)}, d'où
+\code{predictions[0][0]}. Les 13 valeurs de \code{my\_house} sont déjà normalisées (elles sont de l'ordre de l'unité,
+positives ou négatives) : il ne faut pas les normaliser à nouveau. Une maison donnée en valeurs brutes devrait d'abord
+passer par \code{(x - mean) / std}, avec les \code{mean} et \code{std} du train.
+
+\sect{Exe 10}{Early stopping (avec dropout et sauvegarde du meilleur modèle)}
+\question{}{Même architecture, avec un dropout de $0{,}5$ après chaque couche cachée ; batchs de 100 ; early stopping
+(patience 20, au plus 300 epochs) ; sauvegarder le meilleur modèle, le recharger et l'évaluer sur le test.}
+\begin{lstlisting}
+model = keras.models.Sequential()
+model.add(layers.Input((13,)))
+model.add(layers.Dense(64, activation='relu'))
+model.add(layers.Dropout(0.5))                     # après chaque couche cachée
+model.add(layers.Dense(64, activation='relu'))
+model.add(layers.Dropout(0.5))
+model.add(layers.Dense(1))                         # jamais de dropout après la sortie
+\end{lstlisting}
+\begin{lstlisting}
+es = EarlyStopping(monitor='val_loss', mode='min', patience=20, verbose=1)
+mc = ModelCheckpoint('model_best.h5', monitor='val_loss', mode='min', save_best_only=True)
+model.compile(optimizer='rmsprop', loss='mse', metrics=['mae'])
+history = model.fit(x_train, y_train, epochs=300, batch_size=100,
+                    validation_data=(x_test, y_test), callbacks=[es, mc])
+saved_model = load_model('model_best.h5')
+\end{lstlisting}
+\begin{lstlisting}
+test_loss, test_acc = saved_model.evaluate(x_test, y_test)   # test_acc reçoit la MAE
+print(test_loss, test_acc)
+\end{lstlisting}
+\begin{resultat}
+Paramètres : $896+0+4\,160+0+65=\mathbf{5\,121}$, comme sans dropout. Une couche \code{Dropout} n'a aucun paramètre et
+garde la forme \code{(None, 64)}. Mises à jour : $\lceil354/100\rceil=4$ par epoch (3 batchs de 100 et un de 54).
+\end{resultat}
+\expl
+\begin{itemize}
+  \item \textbf{\code{Dropout(0.5)}} : pendant l'entraînement, à chaque passe avant, chaque sortie de la couche cachée est
+        mise à zéro avec probabilité $0{,}5$ et les autres sont multipliées par $1/(1-0{,}5)=2$
+        (\renvoi{C3.17}{C3:dropout}, \renvoi{C3.18}{C3:inverted-dropout}). Hors de \code{fit}, le dropout est inactif.
+  \item \textbf{\code{EarlyStopping}} surveille \code{val\_loss} à la fin de chaque epoch et arrête l'entraînement après 20
+        epochs de suite sans amélioration (\renvoi{C3.8}{C3:early-stopping}) ; \code{epochs=300} devient un maximum.
+  \item \textbf{\code{ModelCheckpoint}}, avec \code{save\_best\_only=True}, réécrit le fichier chaque fois que
+        \code{val\_loss} s'améliore : à la fin, il contient le modèle de la meilleure epoch. Il le faut, car à l'arrêt
+        \code{model} garde les poids de la \emph{dernière} epoch, 20 epochs après la meilleure
+        (\renvoi{C3.9}{C3:es-pratique}). \code{load\_model} relit ce fichier ; \code{evaluate} le note sur le test.
+\end{itemize}
+\obs Dans notre exécution (figure~1, à droite) : arrêt à l'epoch $145$ sur 300 ; meilleure \code{val\_loss},
+$15{,}96$, à l'epoch $125$. Le modèle rechargé donne \code{test\_loss} $=15{,}96$ et une MAE de
+$2{,}579$, les valeurs de l'epoch $125$. Le modèle de la dernière epoch, \code{model}, donne $17{,}33$ et
+$2{,}727$ : il est moins bon, le checkpoint a servi.
+
+\textbf{Deux lectures.} (1) La perte d'entraînement reste au-dessus de la perte de validation ($37{,}76$
+contre $15{,}96$ à l'epoch $125$) : la première est calculée avec le dropout actif, sur un réseau privé
+de la moitié de ses unités cachées, la seconde sur le réseau entier (\renvoi{C3.19}{C3:dropout-interpretation}). (2) Avec
+le dropout, la MAE de test ($2{,}579$) n'est pas meilleure que sans ($2{,}411$, Exe 7). Le dropout combat
+l'overfitting, et le modèle sans dropout n'en montrait pas : sur une seule exécution, il ne fait ici que brider un petit
+réseau.
+% À VÉRIFIER : notebook, « Exe 10 » : « Save the best model as 'model_best' » puis load_model('model_best.h5') ;
+% « test_loss, test_acc = # TODO » pour un modèle de régression ; validation de l'early stopping non précisée.
+\begin{alerte}
+\begin{itemize}
+  \item « Save the best model as 'model\_best' » : Keras 3 refuse un nom sans extension ; il faut \code{.keras} ou, comme
+        dans la cellule fournie, \code{.h5} (ancien format, accepté avec un avertissement).
+  \item La variable \code{test\_acc} reçoit une MAE : en régression, il n'y a pas d'accuracy.
+  \item Le jeu de test sert de validation à l'early stopping, puis à l'évaluation : le modèle rechargé a été
+        \emph{choisi} sur ce jeu, sa note y est optimiste (voir Exe 6).
+\end{itemize}
+\end{alerte}
+
+% =====================================================================
+\partie{Partie 2 -- Classification : CIFAR-10 (« Classification with DNN », code fourni)}
+
+\sect{Exe 1 à 3}{Import data, type des données, train and test}
+\question{}{Charger CIFAR-10 ; vérifier le type et la taille de l'objet renvoyé ; séparer images et labels.}
+\begin{lstlisting}
+data = keras.datasets.cifar10
+cifar10_data = data.load_data()                    # un tuple de deux tuples
+(train_images, train_labels), (test_images, test_labels) = cifar10_data
+\end{lstlisting}
+\obs \code{type(cifar10\_data)} est \code{tuple} et \code{len(cifar10\_data)} vaut 2 : le couple d'entraînement et le
+couple de test, chacun formé d'un tableau d'images et d'un tableau de labels.
+
+\sect{Exe 4 à 7}{Contenu des données, visualisation}
+\question{}{Regarder une image, les labels, les formes ; afficher des images avec le nom de leur classe.}
+\obs \code{train\_images} : \code{(50000, 32, 32, 3)} ; \code{train\_labels} : \code{(50000, 1)} ; \code{test\_images} :
+\code{(10000, 32, 32, 3)} ; \code{test\_labels} : \code{(10000, 1)}. Une image est un tableau \code{(32, 32, 3)}
+d'entiers de 0 à 255 (\code{uint8}) : $32\times32$ pixels, 3 canaux de couleur. \code{np.unique(train\_labels)} donne les
+entiers de 0 à 9 ; il y a $5\,000$ images d'entraînement par classe.
+
+\expl Les labels sont des \textbf{entiers}, pas des vecteurs one-hot : cela fixe la perte de l'Exe 10. Leur tableau a
+la forme \code{(50000, 1)}, d'où l'écriture \code{class\_names[train\_labels[i][0]]} pour obtenir le nom de la classe ;
+par exemple \code{train\_labels[50]} vaut \code{[9]}, la classe \code{'truck'}.
+% À VÉRIFIER : notebook, « Exe 6 » : plt.imshow(train_images[inex]) : la variable s'appelle index (NameError).
+
+\emph{Remarque sur l'énoncé} : dans Exe 6, \code{plt.imshow(train\_images[inex])} est une coquille pour \code{index}.
+
+\sect{Exe 8}{Dataset normalization}
+\question{}{Normaliser les images d'entraînement et de test.}
+\begin{lstlisting}
+train_images = train_images / 255.0
+test_images = test_images / 255.0
+\end{lstlisting}
+\expl Diviser par 255 ramène chaque pixel dans $[0,1]$ : des entrées petites et de même échelle rendent la descente de
+gradient plus stable. La même opération est appliquée aux deux jeux. Il n'y a pas de fuite d'information : 255 est le
+maximum possible d'un pixel, une constante connue d'avance, et non une statistique estimée sur les données.
+
+\sect{Exo 9}{Model}
+\question{}{Construire le réseau : une couche \code{Flatten}, une couche dense de 128 neurones, une couche softmax de
+10 neurones.}
+\begin{lstlisting}
+model = keras.Sequential([
+    keras.layers.Flatten(input_shape=(32, 32, 3)),
+    keras.layers.Dense(128, activation='relu'),
+    keras.layers.Dense(10, activation='softmax')
+])
+\end{lstlisting}
+\begin{resultat}\small\centering
+\begin{tabular}{@{}llll@{}}
+Couche & Forme de sortie & Paramètres & Calcul\\
+\midrule
+\code{flatten (Flatten)} & \code{(None, 3072)} & $0$ & $32\times32\times3=3\,072$ valeurs, rien à apprendre\\
+\code{dense (Dense)} & \code{(None, 128)} & $393\,344$ & $(3\,072+1)\times128$\\
+\code{dense\_1 (Dense)} & \code{(None, 10)} & $1\,290$ & $(128+1)\times10$\\
+\midrule
+Total & & $\mathbf{394\,634}$ & $393\,344+1\,290$\\
+\end{tabular}
+\end{resultat}
+\expl Une couche dense attend un vecteur : \code{Flatten} met les $32\times32\times3$ valeurs de l'image bout à bout,
+sans aucun paramètre (\renvoi{C1.28}{C1:params}). La sortie a un neurone par classe ; la softmax transforme les 10
+pré-activations en 10 probabilités de somme 1 (\renvoi{C1.8}{C1:softmax}). Presque tous les paramètres ($99{,}7$~\%) sont
+dans la première couche dense, à cause des $3\,072$ entrées.
+% À VÉRIFIER : notebook, « Exo 9 » : « from a two-dimensional array (32 by 32 pixels) to a one-dimensional array
+% (1024 pixels) » ; le code fourni aplatit bien (32, 32, 3), soit 3072 valeurs (vérifié avec model.summary()).
+
+\emph{Remarque sur l'énoncé} : le texte parle d'un tableau à deux dimensions aplati en « 1024 pixels ». Les images de
+CIFAR-10 ont trois canaux : le vecteur a $3\,072$ composantes, comme le montre le résumé du modèle. Avec $1\,024$ entrées,
+on compterait à tort $(1\,024+1)\times128=131\,200$ paramètres pour la première couche dense.
+
+\sect{Exe 10}{Train the model}
+\question{}{Compiler avec l'optimiseur \code{'adam'}, la perte \code{'sparse\_categorical\_crossentropy'} et la métrique
+\code{'accuracy'} ; entraîner 10 epochs.}
+\begin{lstlisting}
+model.compile(optimizer='adam',
+              loss='sparse_categorical_crossentropy',
+              metrics=['accuracy'])
+model.fit(train_images, train_labels, epochs=10)
+\end{lstlisting}
+\expl La perte d'un exemple est $-\log\yhat_c$, où $c$ est la vraie classe (\renvoi{C1.17}{C1:pertes}). La version
+\code{sparse} lit $c$ directement dans des labels \textbf{entiers} ; avec des labels one-hot, on prendrait
+\code{categorical\_crossentropy}, qui calcule la même valeur (\renvoi{C1.19}{C1:sortie}, \renvoi{C1.20}{C1:sparse}).
+L'accuracy est la proportion d'images dont la classe la plus probable est la bonne. Adam adapte le pas de chaque
+paramètre (\renvoi{C3.29}{C3:adam}). Avec des batchs de 32 (valeur par défaut) : $\lceil50\,000/32\rceil=1\,563$ mises à
+jour par epoch (le dernier batch a 16 images), soit $15\,630$ en 10 epochs.
+
+\obs Dans notre exécution, l'accuracy d'entraînement passe de $0{,}328$ (epoch 1) à $0{,}445$ (epoch 10) et la
+perte de $1{,}882$ à $1{,}551$. Il n'y a pas de données de validation : on ne peut pas suivre l'overfitting.
+
+\sect{Exe 11}{Evaluate the model}
+\question{}{Mesurer la performance du modèle sur le jeu de test.}
+\begin{lstlisting}
+test_loss, test_acc = model.evaluate(test_images, test_labels, verbose=2)
+\end{lstlisting}
+\obs Dans notre exécution : accuracy de test $0{,}4315$, perte de test $1{,}577$. Le notebook distribué
+affiche $0{,}4084$ pour une autre exécution.
+
+\expl Un tirage au hasard entre 10 classes équilibrées donnerait une accuracy de $0{,}10$ et, pour des probabilités
+uniformes, une perte de $\log10\approx2{,}303$ : le réseau a appris quelque chose, mais il se trompe encore plus d'une
+fois sur deux. L'accuracy de test est proche de l'accuracy d'entraînement ($0{,}445$) : ce n'est pas de
+l'overfitting, c'est un modèle qui n'arrive pas à bien apprendre ces images (\renvoi{C3.3}{C3:overfitting}). Un réseau
+dense reçoit l'image aplatie : il ignore quels pixels sont voisins, et doit réapprendre un même motif à chaque position.
+C'est ce que corrigent les réseaux convolutifs (fiche C4).
+
+\sect{Exo 12}{Prédictions}
+\question{}{Prédire sur le jeu de test ; afficher les trois premières prédictions ; en déduire les classes avec
+\code{np.argmax} ; les comparer aux vraies classes.}
+\begin{lstlisting}
+predictions = model.predict(test_images)           # forme (10000, 10) : une ligne par image
+predicted_labels = np.argmax(predictions, axis=1)  # classe la plus probable de chaque image
+print(predicted_labels[:3], test_labels[:3, 0])    # à comparer aux vraies classes
+\end{lstlisting}
+\obs \code{predictions} a la forme \code{(10000, 10)} et chaque ligne a pour somme 1. Dans notre exécution, les trois
+premières images sont classées « frog », « truck » et « ship » (classes 6, 9 et 8), avec des probabilités de $0{,}449$ ; $0{,}719$ ; $0{,}361$ ; les vraies
+classes sont « cat », « ship » et « ship » (3, 8 et 8) : une seule prédiction sur trois est juste. Pour l'image 10, que montre le notebook, la classe prédite est
+« ship » (8) avec une probabilité de $0{,}667$, alors que la vraie classe est « airplane » (0).
+
+\expl Chaque ligne est la sortie de la softmax : une loi de probabilité sur les 10 classes. \code{np.argmax} donne
+l'indice de la plus grande probabilité, c'est-à-dire la classe prédite ; \code{axis=1} le fait ligne par ligne. La
+probabilité maximale mesure la confiance du réseau, pas la justesse : il peut se tromper avec assurance.
+
+\sect{Exe 13}{Checking predicted labels (code fourni)}
+\question{}{Fonction \code{plot\_image} : afficher une image avec la classe prédite, sa probabilité et la vraie classe.}
+\expl La fonction reprend les deux gestes de l'Exo 12 : \code{np.argmax(predictions\_array)} pour la classe prédite et
+\code{np.max(predictions\_array)} pour sa probabilité, affichée en pourcentage. \code{true\_label[0]} extrait l'entier du
+tableau de forme \code{(1,)}. La légende est bleue si les deux classes coïncident, rouge sinon.
+
+% =====================================================================
+\partie{Devoir -- Fashion-MNIST : trois couches denses, dropout, early stopping}
+
+\question{}{Refaire la classification sur Fashion-MNIST avec trois couches denses (128, 128, 10 neurones), un dropout de
+$0{,}25$ après chaque couche cachée, des batchs de 512, un early stopping (patience 20, au plus 200 epochs) ; sauvegarder
+le meilleur modèle et l'évaluer sur le test.}
+\begin{lstlisting}
+fashion = keras.datasets.fashion_mnist
+(train_images, train_labels), (test_images, test_labels) = fashion.load_data()
+train_images, test_images = train_images / 255.0, test_images / 255.0
+model = keras.Sequential([
+    keras.Input(shape=(28, 28)),
+    keras.layers.Flatten(),
+    keras.layers.Dense(128, activation='relu'),
+    keras.layers.Dropout(0.25),
+    keras.layers.Dense(128, activation='relu'),
+    keras.layers.Dropout(0.25),
+    keras.layers.Dense(10, activation='softmax')
+])
+model.compile(optimizer='adam', loss='sparse_categorical_crossentropy', metrics=['accuracy'])
+\end{lstlisting}
+\begin{lstlisting}
+es = EarlyStopping(monitor='val_loss', mode='min', patience=20, verbose=1)
+mc = ModelCheckpoint('model_best.h5', monitor='val_loss', mode='min', save_best_only=True)
+history = model.fit(train_images, train_labels, epochs=200, batch_size=512,
+                    validation_split=0.1, callbacks=[es, mc])    # validation : 10 % du train
+saved_model = load_model('model_best.h5')
+test_loss, test_acc = saved_model.evaluate(test_images, test_labels)
+\end{lstlisting}
+\begin{resultat}\small\centering
+\begin{tabular}{@{}llll@{}}
+Couche & Forme de sortie & Paramètres & Calcul\\
+\midrule
+\code{Flatten} & \code{(None, 784)} & $0$ & $28\times28=784$ (un seul canal)\\
+\code{Dense(128)}, puis \code{Dropout} & \code{(None, 128)} & $100\,480$ & $(784+1)\times128$ ; 0 pour le dropout\\
+\code{Dense(128)}, puis \code{Dropout} & \code{(None, 128)} & $16\,512$ & $(128+1)\times128$ ; 0 pour le dropout\\
+\code{Dense(10)} & \code{(None, 10)} & $1\,290$ & $(128+1)\times10$\\
+\midrule
+Total & & $\mathbf{118\,282}$ & $100\,480+16\,512+1\,290$\\
+\end{tabular}
+\end{resultat}
+\expl Les images sont en niveaux de gris, de forme \code{(28, 28)}, et les labels sont des entiers de 0 à 9 : mêmes
+choix que pour CIFAR-10 (softmax, \code{sparse\_categorical\_crossentropy}). L'énoncé ne dit pas sur quoi valider. On
+prélève la validation sur le train avec \code{validation\_split=0.1} : Keras met de côté les $6\,000$ dernières images,
+qui ne servent jamais au gradient, et le test n'est utilisé qu'une fois, à la fin (\renvoi{C3.6}{C3:split}). Il reste
+$54\,000$ images d'entraînement, soit $\lceil54\,000/512\rceil=106$ mises à jour par epoch (le dernier batch a 240 images).
+
+\obs Dans notre exécution : arrêt à l'epoch $43$ sur 200 ; meilleure \code{val\_loss}, $0{,}2990$, à
+l'epoch $23$ (accuracy de validation $0{,}8912$, d'entraînement $0{,}9014$). Le modèle rechargé
+obtient sur le test une perte de $0{,}3278$ et une accuracy de $0{,}8848$. Le modèle de la dernière epoch donne une perte de $0{,}3323$ et une accuracy de $0{,}8873$ : la perte est plus haute, l'accuracy presque la même. Le critère surveillé est la perte de validation, pas l'accuracy.
+
+\textbf{Comparaison.} Le même type de réseau atteint ici $0{,}88$ d'accuracy, contre $0{,}43$ sur
+CIFAR-10 : les images de Fashion-MNIST sont plus simples (un objet centré, en gris, sur fond uni).
+
+% =====================================================================
+\partie{Réponses aux questions de cours de la fiche de rappels}
+
+{\small Même ordre que dans \code{td/Lab1\_dnn\_keras.pdf} ; valeurs de notre exécution.
+\begin{enumerate}[leftmargin=*,itemsep=1pt]
+  \item \textbf{Normalisation.} Les variables ont des échelles très différentes : sans normalisation, les plus grandes
+        dominent les pré-activations et les gradients, et un même learning rate convient mal à tous les poids. On prend
+        la moyenne et l'écart-type du train parce que le test représente des données inconnues à l'entraînement : s'en
+        servir serait une fuite d'information.
+  \item \textbf{Régression.} Sortie \code{Dense(1)} sans activation, car la cible est un réel non borné ; perte MSE,
+        différentiable, qui pénalise fortement les grosses erreurs ; métrique MAE, dans l'unité de la cible. Une MAE de
+        3 signifie une erreur moyenne de $3\,000$~\$ sur le prix.
+  \item \textbf{Paramètres.} $(13+1)\times64=896$ ; $(64+1)\times64=4\,160$ ; $(64+1)\times1=65$ ; total $5\,121$.
+  \item \textbf{Les quatre méthodes.} \code{compile} fixe l'optimiseur, la perte et les métriques, sans rien calculer.
+        \code{fit} entraîne (pour chaque batch : passe avant, perte, rétropropagation, mise à jour) et renvoie un objet
+        \code{History}. \code{evaluate} renvoie la perte puis les métriques sur des données, sans toucher aux poids.
+        \code{predict} renvoie les sorties du réseau pour un lot d'entrées.
+  \item \textbf{Historique.} \code{history.history} est un dictionnaire : pour chaque clé (\code{loss}, \code{mae},
+        \code{val\_loss}, \code{val\_mae}), la liste des valeurs par epoch. Le meilleur résultat est le minimum de
+        \code{val\_mae} (epoch : \code{argmin + 1}). Overfitting : \code{loss} baisse encore alors que \code{val\_loss}
+        remonte.
+  \item \textbf{Mises à jour par epoch.} Une par batch, donc $\lceil N/B\rceil$. Pour $N=354$ et $B=32$ :
+        $354/32\approx11{,}06$, donc 12 mises à jour (11 batchs de 32 et un de 2), et 720 en 60 epochs.
+  \item \textbf{Valider sur le test.} Le test doit servir une seule fois, pour l'évaluation finale. S'il sert à choisir
+        une epoch (meilleur résultat, early stopping) ou un modèle, le score annoncé est optimiste et il ne reste aucune
+        estimation indépendante : il faut prélever la validation sur le train.
+  \item \textbf{Dropout.} Pendant l'entraînement, chaque sortie de la couche est mise à zéro avec probabilité $0{,}5$
+        (nouveau tirage à chaque passe avant) et les autres sont multipliées par 2 ; à l'évaluation et en prédiction, il
+        est inactif. Il n'ajoute aucun paramètre.
+  \item \textbf{Les deux callbacks.} \code{EarlyStopping(patience=20)} arrête l'entraînement après 20 epochs de suite sans
+        amélioration de la grandeur surveillée. \code{ModelCheckpoint(save\_best\_only=True)} enregistre le modèle à
+        chaque amélioration. Ensemble : à l'arrêt, le modèle en mémoire est celui de la dernière epoch, le fichier contient
+        celui de la meilleure.
+  \item \textbf{\code{reshape(1, 13)}.} Keras traite des lots : la première dimension est le nombre d'exemples. Une maison
+        est donc un tableau \code{(1, 13)}, et la sortie a la forme \code{(1, 1)}.
+  \item \textbf{10 classes.} Sortie \code{Dense(10)} avec softmax, perte cross-entropy $-\log\yhat_c$. La version
+        \code{sparse} attend des labels entiers, la version \code{categorical} des labels one-hot ; la valeur calculée
+        est la même.
+  \item \textbf{\code{Flatten}.} Elle transforme chaque image en vecteur, sans paramètre, pour l'envoyer à une couche
+        dense : $32\times32\times3=3\,072$ valeurs pour CIFAR-10. Paramètres : $3\,072\times128+128=393\,344$, puis
+        $128\times10+10=1\,290$, soit $394\,634$.
+  \item \textbf{De la softmax à la classe.} On prend l'indice de la plus grande probabilité, \code{np.argmax} ; la somme
+        d'une ligne de \code{predictions} vaut 1.
+  \item \textbf{Division par 255.} Elle ramène les pixels dans $[0,1]$, ce qui stabilise la descente de gradient. Pas
+        de fuite : 255 est une constante connue d'avance, pas une statistique calculée sur les données.
+  \item \textbf{Accuracy de $0{,}4$.} C'est quatre fois mieux que le hasard ($0{,}10$), mais le réseau se trompe plus d'une
+        fois sur deux. Un réseau dense aplatit l'image : il perd le voisinage des pixels, doit réapprendre un motif à
+        chaque position, et sa première couche concentre presque tous les paramètres. Les CNN corrigent cela (fiche C4).
+\end{enumerate}}
+
+\end{document}
