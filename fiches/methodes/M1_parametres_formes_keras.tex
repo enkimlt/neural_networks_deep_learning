@@ -1,0 +1,364 @@
+\documentclass[11pt,a4paper]{article}
+\input{../preambule.tex}
+
+% ---------- Local : une « recette » = encadré méthode numéroté sur le compteur de la fiche
+\newenvironment{recette}[2][]{\par\refstepcounter{definition}\ifx\relax#1\relax\else\label{#1}\fi
+  \begin{methode}[Méthode~\thedefinition~-- #2]}{\end{methode}}
+\newcommand{\Quand}{\textbf{Quand\,?}~}
+\newcommand{\Etapes}{\textbf{Recette.}~}
+\newcommand{\Ex}{\textbf{Exemple.}~}
+\newcommand{\VuAnnale}{\textbf{Vu en \mbox{annale}~:}~}
+\newcommand{\Attn}{\textbf{Attention.}~}
+\DeclarePairedDelimiter{\floor}{\lfloor}{\rfloor}          % partie entière inférieure
+\DeclarePairedDelimiter{\ceil}{\lceil}{\rceil}             % partie entière supérieure
+\newcommand{\str}[1]{\textquotesingle#1\textquotesingle}   % chaîne Python dans \code : \str{same}
+\newcommand{\nin}{n_{\text{in}}}                           % nombre d'entrées d'une couche dense
+\lstset{upquote=true}
+% Mise en page resserrée (fiche méthode dense : 4 pages)
+\setlist{itemsep=0pt,topsep=2pt,parsep=0pt}
+\tcbset{fichebox/.append style={before skip=5pt,after skip=5pt,top=2pt,bottom=2pt}}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{-1.6ex plus -.4ex}{0.7ex}{\normalfont\large\bfseries}}
+\makeatother
+
+\begin{document}
+\fiche{M1}{Fiche méthode -- Paramètres et formes de sortie dans Keras}{Counting parameters and output shapes}
+\small
+
+\textit{Sources : annale 2025--2026, ex.~2 (4,5 points) ; rattrapage mai 2025, ex.~2 (7,5 points) ; fiches C1 (section 6)
+et C4 (sections 3, 4, 7, 8). Slides des chapitres 1 et 4 absents du dossier : les règles sont celles des fiches de cours,
+les compléments sont marqués « hors cours ». Renvois : « C4.5 » = fiche C4, énoncé n°5 ; « M1.4 » = méthode n°4 de cette
+fiche. Les exemples portent sur d'autres modèles que ceux des annales.}
+
+\begin{methode}[Les réflexes]
+\begin{enumerate}
+  \item \textbf{Suivre la forme du tenseur, couche par couche.} La sortie d'une ligne est l'entrée de la suivante : on
+  remplit le tableau de haut en bas.
+  \item \textbf{Paramètres $=$ poids $+$ biais.} Un biais par neurone (\code{Dense}) ou par filtre (\code{Conv2D}).
+  \item \textbf{Seules \code{Dense} et \code{Conv2D} ont des paramètres.} \code{Flatten}, pooling, \code{Dropout},
+  activation : $0$.
+  \item \textbf{Vérifier avec le total.} La somme des lignes doit redonner \code{Total params}.
+\end{enumerate}
+\end{methode}
+
+\section*{1. Boîte à outils}
+
+\textbf{Notations.} Entrée d'une couche : volume $H\times W\times C$ (hauteur, largeur, canaux) ou vecteur de $\nin$
+valeurs ; $N$ désigne $H$ ou $W$. Convolution : $F$ filtres $K\times K$, pas (\emph{stride}) $S$, \emph{padding} $P$,
+profondeur d'entrée $C_{in}$. Pooling : fenêtre $p\times p$.
+
+{\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\linewidth}{@{}lXll@{}}
+\toprule
+Couche Keras & Forme de sortie (\code{Output Shape}) & Paramètres (\code{Param \#}) & Cours\\\midrule
+\code{Input(shape=(H, W, C))} & \code{(None, H, W, C)} & $0$ & \renvoi{C1.21}{C1:params}\\
+\code{Flatten()} & \code{(None, }$H\cdot W\cdot C$\code{)} & $0$ & \renvoi{C1.21}{C1:params}\\
+\code{Dense(n)} & \code{(None, n)} & $(\nin+1)\cdot n$ & \renvoi{C1.21}{C1:params}\\
+\code{Conv2D(F, K)} & \code{(None, }$O_H$\code{, }$O_W$\code{, F)} &
+$(K\cdot K\cdot C_{in}+1)\cdot F$ & \renvoi{C4.5}{C4:taille}, \renvoi{C4.8}{C4:params}\\
+\code{MaxPooling2D(p)} & \code{(None, }$O_H$\code{, }$O_W$\code{, C)} & $0$ &
+\renvoi{C4.13}{C4:pool-taille}\\
+\code{AveragePooling2D(p)} & \code{(None, }$O_H$\code{, }$O_W$\code{, C)} & $0$ & \renvoi{C4.13}{C4:pool-taille}\\
+\code{Dropout(r)} & inchangée & $0$ & \renvoi{C4.17}{C4:regul}\\
+\code{Activation(...)}, \code{ReLU()} & inchangée & $0$ & \renvoi{C4.11}{C4:relu}\\
+\bottomrule
+\end{tabularx}}
+
+\textbf{Taille $O$} ($N=H$ pour $O_H$, $N=W$ pour $O_W$). Convolution : $O=\floor{(N+2P-K)/S}+1$. Pooling :
+$O=\floor{(N-p)/S}+1$, avec $S=p$ par défaut.
+
+\emph{Hors cours} (\renvoi{C4.18}{C4:hc-archi}, \renvoi{C4.19}{C4:hc-bn-tl}) : \code{BatchNormalization()} garde la forme
+et compte $4C$ paramètres, dont $2C$ non entraînables ; \code{GlobalAveragePooling2D()} donne \code{(None, C)}, sans
+paramètre.
+
+\textbf{Le \code{None}.} Dans \code{(None, 30, 30, 16)}, \code{None} est la taille du batch, laissée libre (standard). Ce
+n'est pas un entier à calculer et il n'entre dans aucun produit. Les tableaux des annales ne l'affichent pas : trois
+entiers pour un volume, un seul pour un vecteur.
+
+\textbf{Lire les arguments Keras.}
+\begin{itemize}
+  \item \code{Conv2D(filters, kernel\_size, strides=1, padding=\str{valid})} : \code{Conv2D(16, 5)} désigne $16$ filtres
+  $5\times5$, avec $S=1$ et sans padding. \code{kernel\_size=3} équivaut à \code{(3, 3)}.
+  \item \code{MaxPooling2D(pool\_size=(2, 2), strides=None)} : sans \code{strides}, le pas vaut \code{pool\_size}.
+  Ainsi \code{MaxPooling2D(2)} est la même couche que \code{MaxPooling2D(pool\_size=(2, 2), strides=2)}.
+  \item \code{input\_shape=(H, W, C)} dans la première couche joue le rôle de \code{Input(shape=(H, W, C))} (code du
+  rattrapage). \code{activation=...} ne change ni la forme ni les paramètres. \code{use\_bias=True} par défaut.
+\end{itemize}
+
+\section*{2. Remplir le tableau ligne par ligne}
+
+\begin{recette}[M1:tableau]{Lire le code Keras et dresser le tableau à remplir}
+\Quand question « complete the table » : un code Keras et un \code{model.summary()} à trous.
+\VuAnnale 2025--2026, ex.~2 (4 lignes, 9 entiers, total compris) ; rattrapage, ex.~2 (7 lignes, 15 entiers ; la première
+ligne et le total sont donnés).
+
+\Etapes
+\begin{enumerate}
+  \item Lire la forme de départ, sans le batch : \code{Input(shape=...)} ou \code{input\_shape=...}.
+  \item Écrire une ligne par couche, dans l'ordre du code. \code{Input} n'a pas de ligne dans les tableaux des annales.
+  \item Sur chaque ligne, noter les arguments utiles ($n$, ou $F$, $K$, $S$, padding, ou $p$), valeurs par défaut
+  comprises.
+  \item Remplir toute la colonne des formes, de haut en bas, puis la colonne des paramètres : chaque ligne se sert de la
+  forme de la ligne du dessus.
+  \item Compter les cases remplies et comparer au nombre d'entiers annoncé par l'énoncé.
+\end{enumerate}
+
+\Ex \code{Conv2D(16, 5)} : $F=16$, $K=5$, $S=1$, \code{valid}. \code{MaxPooling2D(2)} : $p=2$, $S=2$. Une ligne de
+convolution ou de pooling demande trois entiers de forme, une ligne \code{Flatten} ou \code{Dense} un seul. Tableaux
+complets : \ref{M1:ex-mlp} et \ref{M1:ex-cnn}.
+\end{recette}
+
+\begin{recette}[M1:dense]{Couche \code{Dense}}
+\Quand ligne \code{Dense(n)}, avec ou sans activation.
+\VuAnnale 2025--2026, ex.~2 (trois \code{Dense} à la suite) ; rattrapage, ex.~2 (deux dernières lignes).
+
+\Etapes
+\begin{enumerate}
+  \item Forme de sortie : \code{(None, n)}, où $n$ est le nombre de neurones écrit dans le code.
+  \item Lire $\nin$ sur la ligne du dessus : la taille du vecteur qui entre.
+  \item Paramètres : $\nin\cdot n$ poids $+$ $n$ biais $=(\nin+1)\cdot n$ (\renvoi{C1.21}{C1:params}).
+\end{enumerate}
+
+\Ex \code{Dense(20)} sur un vecteur de $50$ valeurs : sortie \code{(None, 20)}, $(50+1)\cdot20=1\,020$ paramètres.
+
+\Attn Le $+1$ porte sur $\nin$ : $(\nin+1)\cdot n$, et non $\nin\cdot(n+1)$.
+\end{recette}
+
+\begin{recette}[M1:flatten]{Couche \code{Flatten}}
+\Quand ligne \code{Flatten()} : passage d'un volume à un vecteur.
+\VuAnnale 2025--2026, ex.~2 (première ligne, sur l'image d'entrée) ; rattrapage, ex.~2 (après le second pooling).
+
+\Etapes
+\begin{enumerate}
+  \item Multiplier \emph{toutes} les dimensions de la ligne du dessus, canaux compris, sans \code{None} :
+  $H\cdot W\cdot C$.
+  \item Paramètres : $0$. Ce produit devient le $\nin$ de la \code{Dense} qui suit.
+\end{enumerate}
+
+\Ex Volume $7\times7\times64$ : \code{(None, 3136)} car $7\cdot7\cdot64=3\,136$ ; une \code{Dense(10)} placée juste après
+a $(3\,136+1)\cdot10=31\,370$ paramètres. Volume $12\times12\times20$ : $2\,880$.
+\end{recette}
+
+\begin{recette}[M1:conv]{Couche \code{Conv2D} : la forme, puis les paramètres}
+\Quand ligne \code{Conv2D(F, K, ...)}.
+\VuAnnale rattrapage, ex.~2 : deux \code{Conv2D} avec $K=3$ et \code{padding=\str{same}}. La première ligne est donnée :
+la recalculer pour tester ses formules avant de traiter la seconde.
+
+\Etapes
+\begin{enumerate}
+  \item \textbf{Forme.} Appliquer à $H$ puis à $W$ la formule \renvoi{C4.5}{C4:taille} :
+  $O=\floor*{\dfrac{N+2P-K}{S}}+1$.\\
+  \code{padding=\str{valid}} (défaut) : $P=0$ ; avec $S=1$, $O=N-K+1$.
+  \code{padding=\str{same}} : $O=\ceil{N/S}$ ; avec $S=1$, $O=N$ (\renvoi{C4.6}{C4:padding}).
+  La profondeur de sortie est le nombre de filtres $F$.
+  \item \textbf{Paramètres.} $(K\cdot K\cdot C_{in}+1)\cdot F$ (\renvoi{C4.8}{C4:params}), où $C_{in}$ est la profondeur
+  de la ligne du dessus : $3$ pour une image RVB, puis le nombre de filtres de la convolution précédente. Ce nombre ne
+  dépend ni de $H$ et $W$, ni du stride, ni du padding.
+\end{enumerate}
+
+\Ex Entrée \code{(48, 48, 3)}. \code{Conv2D(12, 5)} : $48-5+1=44$, donc \code{(None, 44, 44, 12)}, et
+$(5\cdot5\cdot3+1)\cdot12=912$ paramètres. Ensuite \code{Conv2D(24, 3, strides=2, padding=\str{same})} :
+$\ceil{44/2}=22$, donc \code{(None, 22, 22, 24)}, et $C_{in}=12$ donne $(3\cdot3\cdot12+1)\cdot24=109\cdot24=2\,616$
+paramètres.
+
+\Attn Dans \code{Conv2D(24, 3)}, $24$ est le nombre de filtres et $3$ la taille du filtre, jamais l'inverse.
+\end{recette}
+
+\begin{recette}[M1:pool]{Couches de pooling}
+\Quand ligne \code{MaxPooling2D} ou \code{AveragePooling2D}.
+\VuAnnale rattrapage, ex.~2 (deux couches \code{MaxPooling2D}, avec \code{pool\_size=(2, 2)} et \code{strides=2}).
+
+\Etapes
+\begin{enumerate}
+  \item Lire $p$ (\code{pool\_size}) et le pas $S$ ; si \code{strides} est absent, $S=p$.
+  \item $H$ et $W$ deviennent $\floor{(N-p)/S}+1$ (\renvoi{C4.13}{C4:pool-taille}) ; cas usuel $p=S=2$ : $\floor{N/2}$.
+  La profondeur ne change pas. Paramètres : $0$.
+\end{enumerate}
+
+\Ex Sur \code{(22, 22, 24)}, \code{MaxPooling2D(2)} donne \code{(None, 11, 11, 24)}. Un second \code{MaxPooling2D(2)}
+donne \code{(None, 5, 5, 24)} : $11$ est impair, $\floor{11/2}=5$, la dernière ligne et la dernière colonne sont ignorées.
+Avec \code{MaxPooling2D(pool\_size=3, strides=2)} sur $22$ : $\floor{(22-3)/2}+1=10$.
+\end{recette}
+
+\section*{3. Total, questions inverses, réseau sans biais}
+
+\begin{recette}[M1:total]{Total, paramètres entraînables, contrôle par le total donné}
+\Quand lignes \code{Total params}, \code{Trainable params}, \code{Non-trainable params} ; total fourni par l'énoncé.
+\VuAnnale 2025--2026, ex.~2 (le total entraînable est le neuvième entier demandé) ; rattrapage, ex.~2 (le total est
+donné : « may help you »).
+
+\Etapes
+\begin{enumerate}
+  \item \code{Total params} $=$ somme de la colonne \code{Param \#}.
+  \item \code{Trainable params} : paramètres modifiés par l'apprentissage. \code{Non-trainable params} : ceux des couches
+  gelées (\code{trainable = False}, transfer learning) et les statistiques de \code{BatchNormalization} (hors cours,
+  \renvoi{C4.19}{C4:hc-bn-tl}). Dans les annales, \code{Non-trainable params} vaut $0$ : entraînables $=$ total.
+  \item Si l'énoncé donne le total : additionner ses lignes et comparer. En cas d'écart, revoir d'abord la \code{Dense}
+  qui suit \code{Flatten} (la plus grosse ligne), puis le $C_{in}$ des convolutions.
+  \item S'il ne reste qu'une ligne inconnue : total moins les autres lignes, puis contrôle par la formule.
+\end{enumerate}
+
+\Ex Modèle \ref{M1:ex-cnn}, total $726\,461$. Les trois petites lignes font $1\,216+4\,640+505=6\,361$, donc la
+\code{Dense(100)} vaut $726\,461-6\,361=720\,100$, et en effet $(7\,200+1)\cdot100=720\,100$. Si l'on gèle les deux
+convolutions : \code{Non-trainable params} $=1\,216+4\,640=5\,856$, \code{Trainable params} $=720\,605$, total inchangé.
+
+\Attn Un écart égal au nombre de neurones et de filtres du modèle signale des biais oubliés (\ref{M1:sansbiais}).
+\end{recette}
+
+\begin{recette}[M1:inverse]{Questions inverses : retrouver un nombre de neurones ou de filtres}
+\Quand le nombre de paramètres (ou une forme) est donné et un argument du code est caché. Variante possible de
+l'exercice, pas encore tombée dans les deux annales.
+
+\Etapes Écrire la formule de la ligne avec l'inconnue, puis l'isoler. Le résultat doit être un entier : sinon, revoir
+$\nin$, $C_{in}$ ou la présence des biais.
+\[n=\frac{\text{params}}{\nin+1},\qquad \nin=\frac{\text{params}}{n}-1,\qquad
+F=\frac{\text{params}}{K\cdot K\cdot C_{in}+1},\qquad H\cdot W=\frac{\text{sortie de \code{Flatten}}}{C}.\]
+
+\Ex Une \code{Dense} sur $400$ entrées a $20\,050$ paramètres : $n=20\,050/401=50$ neurones. Une \code{Conv2D} $3\times3$
+sur un volume de profondeur $8$ a $1\,752$ paramètres : $F=1\,752/(3\cdot3\cdot8+1)=1\,752/73=24$ filtres. Une
+\code{Dense(10)} a $1\,290$ paramètres : $\nin=1\,290/10-1=128$. \code{Flatten} sort $1\,600$ valeurs à partir de $64$
+cartes carrées : $H\cdot W=1\,600/64=25$, donc des cartes $5\times5$.
+\end{recette}
+
+\begin{recette}[M1:sansbiais]{Compter sans biais}
+\Quand l'énoncé dit « no intercept », « no bias term », ou le code contient \code{use\_bias=False}.
+\VuAnnale les deux exercices de comptage disent le contraire (« all neurons include a bias term ») : y compter les
+biais. Les réseaux des exercices de propagation (2025--2026, ex.~3 ; rattrapage, ex.~1) sont sans biais.
+
+\Etapes
+\begin{enumerate}
+  \item \code{Dense} : $\nin\cdot n$. \code{Conv2D} : $K\cdot K\cdot C_{in}\cdot F$. Les formes ne changent pas.
+  \item Contrôle : (total avec biais) $-$ (total sans biais) $=$ nombre de neurones $+$ nombre de filtres.
+\end{enumerate}
+
+\Ex Réseau dense 3--4--2 : sans biais, $3\cdot4+4\cdot2=20$ poids ; avec biais, $(3+1)\cdot4+(4+1)\cdot2=26$ ; l'écart,
+$6$, est le nombre de neurones. Modèle \ref{M1:ex-mlp} sans biais : $109\,386-202=109\,184$. Modèle \ref{M1:ex-cnn} sans
+biais : $726\,461-153=726\,308$.
+\end{recette}
+
+\section*{4. Deux modèles entièrement traités}
+
+\begin{exemple}[un MLP sur des images $28\times28$]\label{M1:ex-mlp}\leavevmode
+
+\begin{minipage}[c]{0.425\linewidth}
+\begin{lstlisting}[basicstyle=\ttfamily\footnotesize]
+model = keras.Sequential([
+  layers.Input(shape=(28, 28)),
+  layers.Flatten(),
+  layers.Dense(128, activation='relu'),
+  layers.Dense(64, activation='relu'),
+  layers.Dense(10, activation='softmax'),
+])
+\end{lstlisting}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.56\linewidth}
+\footnotesize\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}llll@{}}
+\toprule
+\code{Layer (type)} & \code{Output Shape} & \code{Param \#} & Calcul\\
+\midrule
+\code{flatten (Flatten)} & \code{(None, 784)} & \code{0} & $28\cdot28=784$\\
+\code{dense (Dense)} & \code{(None, 128)} & \code{100,480} & $(784+1)\cdot128$\\
+\code{dense\_1 (Dense)} & \code{(None, 64)} & \code{8,256} & $(128+1)\cdot64$\\
+\code{dense\_2 (Dense)} & \code{(None, 10)} & \code{650} & $(64+1)\cdot10$\\
+\midrule
+\multicolumn{4}{@{}l@{}}{\code{Total params: 109,386}\quad$=100\,480+8\,256+650$}\\
+\bottomrule
+\end{tabular}
+\end{minipage}
+\begin{itemize}
+  \item L'entrée n'a que deux dimensions (pas de canal) : \code{Flatten} donne $28\cdot28$. Le $\nin$ de chaque
+  \code{Dense} est le $n$ de la ligne du dessus. Tous les paramètres sont entraînables (\code{Non-trainable params: 0}).
+  \item Avec des images couleur \code{(28, 28, 3)}, seules deux lignes changent : \code{Flatten} donne
+  $28\cdot28\cdot3=2\,352$ et la première \code{Dense} a $(2\,352+1)\cdot128=301\,184$ paramètres ; total $310\,090$.
+\end{itemize}
+\end{exemple}
+
+\pagebreak[3]
+\begin{exemple}[un CNN sur des images $64\times64\times3$, 5 classes]\label{M1:ex-cnn}\leavevmode\par\nobreak
+
+\begin{minipage}[c]{0.595\linewidth}
+\begin{lstlisting}[basicstyle=\ttfamily\footnotesize]
+model = keras.Sequential([
+  layers.Input(shape=(64, 64, 3)),
+  layers.Conv2D(16, 5, padding='valid', activation='relu'),
+  layers.MaxPooling2D(2),
+  layers.Conv2D(32, 3, padding='same', activation='relu'),
+  layers.MaxPooling2D(2),
+  layers.Flatten(),
+  layers.Dropout(0.5),
+  layers.Dense(100, activation='relu'),
+  layers.Dense(5, activation='softmax'),
+])
+\end{lstlisting}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.385\linewidth}
+\begin{itemize}[leftmargin=*]
+  \item Seconde convolution : $C_{in}=16$, la profondeur de la carte qui entre, et non $3$.
+  \item \code{Dropout(0.5)} a sa ligne dans le tableau, mais ne change ni la forme ni le total.
+  \item La \code{Dense(100)} qui suit \code{Flatten} porte plus de $99\,\%$ des paramètres : la recalculer en
+  premier si le total ne tombe pas juste.
+\end{itemize}
+\end{minipage}
+\begin{center}\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lllll@{}}
+\toprule
+\code{Layer (type)} & \code{Output Shape} & \code{Param \#} & Forme : calcul & Paramètres : calcul\\
+\midrule
+\code{conv2d (Conv2D)} & \code{(None, 60, 60, 16)} & \code{1,216} & \code{valid} : $64-5+1=60$ & $(5\cdot5\cdot3+1)\cdot16$\\
+\code{max\_pooling2d (MaxPooling2D)} & \code{(None, 30, 30, 16)} & \code{0} & $\floor{60/2}=30$ & aucun\\
+\code{conv2d\_1 (Conv2D)} & \code{(None, 30, 30, 32)} & \code{4,640} & \code{same}, $S=1$ : $30$ & $(3\cdot3\cdot16+1)\cdot32$\\
+\code{max\_pooling2d\_1 (MaxPooling2D)} & \code{(None, 15, 15, 32)} & \code{0} & $\floor{30/2}=15$ & aucun\\
+\code{flatten (Flatten)} & \code{(None, 7200)} & \code{0} & $15\cdot15\cdot32=7\,200$ & aucun\\
+\code{dropout (Dropout)} & \code{(None, 7200)} & \code{0} & inchangée & aucun\\
+\code{dense (Dense)} & \code{(None, 100)} & \code{720,100} & $100$ neurones & $(7\,200+1)\cdot100$\\
+\code{dense\_1 (Dense)} & \code{(None, 5)} & \code{505} & $5$ classes & $(100+1)\cdot5$\\
+\midrule
+\multicolumn{5}{@{}l@{}}{\code{Total params: 726,461}\quad$=1\,216+4\,640+720\,100+505$, tous entraînables
+(\code{Non-trainable params: 0})}\\
+\bottomrule
+\end{tabular}
+\end{center}
+Un troisième \code{MaxPooling2D(2)} donnerait $\floor{15/2}=7$, soit \code{(None, 7, 7, 32)}, et \code{Flatten}
+sortirait alors $7\cdot7\cdot32=1\,568$ valeurs.
+\end{exemple}
+
+\section*{Synthèse : type de question $\to$ méthode}
+
+{\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{6.2cm}Xl@{}}
+\toprule
+Question & Méthode & Annale\\\midrule
+Compléter un \code{model.summary()} à trous & Une ligne par couche ; les formes, puis les paramètres
+(\ref{M1:tableau}) & E2, R2\\
+Forme et paramètres d'une \code{Dense} & \code{(None, n)} ; $(\nin+1)\cdot n$ (\ref{M1:dense}) & E2, R2\\
+Sortie de \code{Flatten} & $H\cdot W\cdot C$, $0$ paramètre (\ref{M1:flatten}) & E2, R2\\
+Forme de sortie d'une \code{Conv2D} & $\floor{(N+2P-K)/S}+1$ ; \code{same} : $\ceil{N/S}$ ; profondeur $F$
+(\ref{M1:conv}) & R2\\
+Paramètres d'une \code{Conv2D} & $(K\cdot K\cdot C_{in}+1)\cdot F$, $C_{in}$ lu sur la ligne du dessus (\ref{M1:conv}) & R2\\
+Forme après un pooling & $\floor{(N-p)/S}+1$, même profondeur, $0$ paramètre (\ref{M1:pool}) & R2\\
+\code{Dropout} ou activation dans le tableau & Forme inchangée, $0$ paramètre (boîte à outils) & --\\
+Total, \code{Trainable params} & Somme des lignes ; contrôle avec le total donné (\ref{M1:total}) & E2, R2\\
+Retrouver un nombre de neurones ou de filtres & Isoler l'inconnue dans la formule (\ref{M1:inverse}) & --\\
+Réseau « sans intercept » & Retirer un biais par neurone et par filtre (\ref{M1:sansbiais}) & --\\
+\bottomrule
+\end{tabularx}}
+
+{\footnotesize E2 : annale 2025--2026, ex.~2. R2 : rattrapage mai 2025, ex.~2.}
+
+\begin{piege}
+\begin{itemize}
+  \item \textbf{Oublier les biais} : $(\nin+1)\cdot n$ et $(K\cdot K\cdot C_{in}+1)\cdot F$. Un biais par neurone ou par
+  filtre, pas un par poids ni un par couche.
+  \item \textbf{Prendre $C_{in}=3$ pour toutes les convolutions} : $3$ ne vaut que pour la première, posée sur l'image
+  RVB. Ensuite, $C_{in}$ est le nombre de filtres de la convolution précédente (le pooling ne le change pas).
+  \item \textbf{Donner des paramètres au pooling ou au dropout} : $0$, comme \code{Flatten} et les activations.
+  \item \textbf{\code{padding=\str{same}} avec un stride de 2} : la taille n'est pas conservée, $O=\ceil{N/2}$.
+  \code{same} ne garde $H$ et $W$ que si $S=1$.
+  \item \textbf{Dimension impaire et pooling} : partie entière, $15\to7$ et non $7{,}5$ ni $8$.
+  \item \textbf{\code{Flatten}} : $H\cdot W\cdot C$ de la dernière carte, les trois facteurs, après le dernier pooling.
+  \item \textbf{Compter le batch} : \code{None} n'est ni une dimension à multiplier ni un entier à fournir.
+\end{itemize}
+\end{piege}
+
+\end{document}

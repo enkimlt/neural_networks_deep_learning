@@ -1,0 +1,565 @@
+\documentclass[11pt,a4paper]{article}
+\input{../preambule.tex}
+\usepackage{pgfplots}\pgfplotsset{compat=1.18}
+% ---------- Macros locales (propres à cette fiche) ----------
+\newcommand{\Ltr}{\Lc_{\mathrm{train}}}        % perte d'entraînement
+\newcommand{\Lval}{\Lc_{\mathrm{val}}}         % perte de validation
+\newcommand{\Dtr}{\Dc_{\mathrm{train}}}
+\newcommand{\Dval}{\Dc_{\mathrm{val}}}
+\newcommand{\Dtest}{\Dc_{\mathrm{test}}}
+\newcommand{\norm}[1]{\lVert #1\rVert}
+% Réglage local : formules en display un peu plus serrées (fiche longue, beaucoup de formules).
+\makeatletter
+\g@addto@macro\normalsize{\setlength\abovedisplayskip{5pt plus 2pt minus 2pt}%
+  \setlength\belowdisplayskip{5pt plus 2pt minus 2pt}%
+  \setlength\abovedisplayshortskip{4pt plus 2pt}\setlength\belowdisplayshortskip{4pt plus 2pt minus 2pt}}
+\makeatother
+\begin{document}
+\fiche{C3}{Régularisation et optimisation}{Regularization and optimization in deep learning}
+
+\textit{Sources : slides CH3 « Regularization and Optimization in Deep Learning » (R.~Mazouz, octobre 2025), p.~8--57 et
+annexes p.~59--65 ; Lab~3 ; annale 2025--2026, ex.~1 (QCM 7, 8, 9, 10, 13, 15, 16). « p.~24 » désigne la slide numérotée
+24/71. Les slides p.~1--7 rappellent le modèle $h_\theta$, la descente de gradient et la rétropropagation (C1, C2).}
+% À VÉRIFIER : les numéros placés dans les TITRES des slides ne se suivent pas (6, 7, 9, 10, 11, 12, 8, 7, 9, 10, 13, 12,
+% 15, 13, 13, 14, 16, 15, 16, 17, 14, 5, 18...). On cite donc uniquement le numéro de page imprimé « n / 71 ».
+% À VÉRIFIER : le PDF passe de la slide 65/71 à la slide 70/71 (les slides 66 à 69 n'y figurent pas).
+
+\section*{1. Généralisation, capacité, overfitting}
+
+\begin{definition}[optimisation et apprentissage, p.~8]\label{C3:generalisation}
+L'\emph{optimisation} minimise la perte d'entraînement (le \emph{risque empirique}) :
+\[
+\Ltr(\theta)=\frac1N\sum_{i=1}^N\ell\bigl(h_\theta(x_i),y_i\bigr),\qquad \theta^*\in\argmin_\theta\Ltr(\theta).
+\]
+% À VÉRIFIER : slide 8, la somme est imprimée avec \mathcal{L} au lieu de \ell et l'argmin porte sur L(h_theta(x_i), y_i) ;
+% les deux sont corrigés à la main sur le PDF (\ell et L_train). On reproduit la version corrigée.
+Cela ne garantit pas de bonnes performances sur des données jamais vues. La \emph{généralisation} est la capacité à bien
+prédire sur des données nouvelles ($h_\theta(x_{\mathrm{unseen}})$ juste) : c'est le vrai but de l'apprentissage.
+\end{definition}
+
+\begin{definition}[hypothèse i.i.d., p.~15]\label{C3:iid}
+Les exemples sont tirés \textbf{indépendamment} suivant la \textbf{même loi} : $(x_i,y_i)\sim p_{\mathrm{data}}(x,y)$ pour
+tout $i$ ; les jeux d'entraînement et de test sont donc identiquement distribués. Le risque empirique est alors une
+estimation aléatoire du vrai risque, ce qui permet de relier erreur d'entraînement et erreur de test.
+\end{definition}
+
+\begin{definition}[underfitting, overfitting, p.~9]\label{C3:overfitting}
+\emph{Underfitting} : modèle trop simple, qui ne capture pas les motifs des données.
+\emph{Overfitting} : modèle trop complexe, qui mémorise les données d'entraînement, bruit compris (un réseau a parfois
+des millions de paramètres). Exemple : un polynôme de degré 12, $\yhat(x)=\sum_{k=0}^{12}a_kx^k$, passe par tous les
+points mais échoue sur de nouvelles données.
+\end{definition}
+
+\begin{definition}[capacité, p.~10--11]\label{C3:capacite}
+La \emph{capacité} mesure l'aptitude d'un modèle à ajuster une grande variété de fonctions.
+\begin{itemize}
+  \item Capacité faible : trop simple $\to$ biais élevé $\to$ underfitting.
+        Capacité forte : trop flexible $\to$ variance élevée $\to$ overfitting (voir \ref{C3:biais-variance}).
+  \item On la contrôle par l'espace d'hypothèses (linéaire, polynomial…) et le nombre de paramètres (couches, neurones ;
+        Lab~3 : 4, 16 ou 512 unités par couche cachée).
+  \item \emph{Capacité de représentation} : ensemble des fonctions que l'architecture peut représenter,
+        $\mathcal H_{\mathrm{model}}=\{h_\theta:\theta\in\Theta\}$.
+        % À VÉRIFIER : la slide 11 écrit f_theta au lieu de h_theta dans cette définition.
+        \emph{Capacité effective} : la partie réellement atteinte par l'algorithme d'apprentissage (limites de temps,
+        de données, d'optimisation). Écart dû à l'optimisation non convexe (minima locaux), à l'initialisation ou à
+        l'optimiseur, à la régularisation implicite de la descente de gradient.
+\end{itemize}
+\end{definition}
+
+\begin{remarque}[rasoir d'Occam, No Free Lunch, p.~12, 13 et 30]\label{C3:occam-nfl}\leavevmode
+\begin{itemize}
+  \item \emph{Rasoir d'Occam} : « parmi des hypothèses qui expliquent aussi bien les observations, préférer la plus
+        simple ». Un modèle simple risque moins d'ajuster le bruit ; on ne le complexifie que si les données le justifient.
+  \item \emph{No Free Lunch} : « deux algorithmes d'optimisation quelconques sont équivalents quand on moyenne leurs
+        performances sur tous les problèmes possibles ». Le succès d'un algorithme dépend de ses hypothèses sur les
+        données : pas de régulariseur, d'architecture ni d'optimiseur universel.
+  \item Régularisations généralistes : weight decay, dropout, early stopping ; d'autres encodent des hypothèses du
+        domaine (sparsité, invariances). « Le meilleur modèle peut être un gros modèle bien régularisé » (p.~30).
+\end{itemize}
+\end{remarque}
+
+\section*{2. Jeux train / validation / test, courbes, early stopping}
+
+\begin{definition}[train, validation, test, p.~14]\label{C3:split}
+On découpe les données en trois sous-ensembles \textbf{disjoints}, $\Dc=\Dtr\cup\Dval\cup\Dtest$ :
+$\Dtr$ sert à optimiser les paramètres $\theta$ ; $\Dval$ à régler les hyperparamètres et à détecter l'overfitting ;
+$\Dtest$ à l'évaluation finale non biaisée, faite une seule fois sur le modèle final (p.~44).
+% À VÉRIFIER : le Lab 3 (partie 1, Q6) passe (x_test, y_test) comme données de validation : simplification du TP,
+% contraire au rôle du jeu de test donné sur la slide 14.
+\emph{Remarque sur le Lab~3} (partie 1, Q6) : il valide sur \code{(x\_test, y\_test)}. C'est une simplification : un jeu
+qui a servi à choisir l'epoch d'arrêt ou $\lambda$ ne donne plus une évaluation non biaisée.
+\end{definition}
+
+\begin{proposition}[détecter l'overfitting, p.~16]\label{C3:courbes}
+On suit à chaque epoch les moyennes de la perte sur $\Dtr$ et sur $\Dval$ :
+\[
+\Ltr(\theta)=\frac1{|\Dtr|}\sum_{(x,y)\in\Dtr}\ell(h_\theta(x),y),\qquad
+\Lval(\theta)=\frac1{|\Dval|}\sum_{(x,y)\in\Dval}\ell(h_\theta(x),y).
+\]
+Si $\Ltr$ \textbf{diminue} alors que $\Lval$ \textbf{augmente}, l'overfitting commence : appliquer l'early stopping.
+\end{proposition}
+
+\begin{minipage}[c]{0.49\linewidth}
+\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+Courbes & Diagnostic\\
+\midrule
+$\Ltr$ et $\Lval$ élevées & underfitting\\
+$\Ltr\downarrow$ et $\Lval\downarrow$ & continuer l'entraînement\\
+$\Ltr\downarrow$ et $\Lval\uparrow$ & overfitting\\
+\bottomrule
+\end{tabular}
+
+\smallskip
+L'écart $\Lval-\Ltr$ en fin d'entraînement (\emph{final gap}, Lab~3, Q20) mesure le défaut de généralisation. Une
+$\Ltr$ faible, seule, ne prouve rien.
+\end{minipage}\hfill
+\begin{minipage}[c]{0.48\linewidth}
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=7.9cm,height=3.9cm,axis lines=left,xmin=0,xmax=27,ymin=0,ymax=1.12,
+  xtick=\empty,ytick=\empty,xlabel={epochs},ylabel={loss},
+  xlabel style={font=\scriptsize,at={(axis description cs:1,0)},anchor=north east},
+  ylabel style={font=\scriptsize,at={(axis description cs:0,1)},rotate=-90,anchor=north east},
+  domain=0:23,samples=70,clip=false]
+  \addplot[blue!60!black,thick]{0.05+0.9*exp(-x/4.5)} node[right,font=\scriptsize,yshift=3pt]{$\Ltr$};
+  \addplot[orange!85!black,thick]{0.25+0.75*exp(-x/3.5)+0.02*x} node[right,font=\scriptsize]{$\Lval$};
+  \draw[dashed,red!70!black] (axis cs:8.3,0)--(axis cs:8.3,1.0);
+  \node[font=\scriptsize,red!70!black,anchor=west,inner sep=1pt] at (axis cs:8.7,0.98) {$\min\Lval$ : poids sauvegardés};
+  \draw[dotted,thick] (axis cs:13.3,0)--(axis cs:13.3,0.82);
+  \node[font=\scriptsize,anchor=west,inner sep=1pt] at (axis cs:13.7,0.8) {arrêt};
+  \draw[<->] (axis cs:8.3,0.68)--(axis cs:13.3,0.68) node[midway,above,font=\scriptsize,inner sep=1pt]{$p$};
+  \node[font=\scriptsize,gray] at (axis cs:3.6,0.1) {underfitting};
+  \node[font=\scriptsize,gray] at (axis cs:19.5,0.3) {overfitting};
+\end{axis}
+\end{tikzpicture}
+\end{minipage}
+
+\begin{definition}[early stopping, p.~17]\label{C3:early-stopping}
+But : éviter l'overfitting en arrêtant l'entraînement quand la performance de validation ne s'améliore plus.
+Règle formelle, où $p$ est la \emph{patience} :
+\[
+\Lval^{(t)}>\min_{k\le t-p}\Lval^{(k)}\quad\text{pendant $p$ epochs consécutives}\ \Longrightarrow\ \text{arrêt.}
+\]
+Pseudo-code : initialiser \code{best\_val\_loss} $=+\infty$ ; puis, pour chaque epoch $t=1,2,\dots$ :
+\begin{itemize}
+  \item entraîner le modèle sur $\Dtr$ et calculer $\Lval^{(t)}$ ;
+  \item si $\Lval^{(t)}<$ \code{best\_val\_loss} : \textbf{sauvegarder les poids}, \code{best\_val\_loss} $=\Lval^{(t)}$,
+        \code{no\_improve} $=0$ ; sinon \code{no\_improve} $\mathrel{+}=1$ ;
+  \item si \code{no\_improve} $>p$ : arrêter l'entraînement.
+\end{itemize}
+\end{definition}
+% À VÉRIFIER : slide 17, la règle formelle et la phrase en italique disent « p epochs sans amélioration », le pseudo-code
+% teste no_improve > p, donc s'arrête après p+1 epochs sans amélioration. L'initialisation de no_improve n'est pas écrite.
+\begin{remarque}[early stopping en pratique, p.~17 et Lab~3, Q21--22]\label{C3:es-pratique}\leavevmode
+\begin{itemize}
+  \item Le modèle retenu est celui du \textbf{meilleur} $\Lval$, pas celui de la dernière epoch : il faut restaurer les
+        poids sauvegardés. Keras : \code{EarlyStopping(monitor='val\_loss', patience=3,} \code{restore\_best\_weights=True)} ;
+        sans cette option, on garde les poids obtenus $p$ epochs \emph{après} l'optimum.
+  \item Décalage dans les slides : la règle dit « $p$ epochs sans amélioration », le pseudo-code teste
+        \code{no\_improve} $>p$ (arrêt après $p+1$ epochs). Ni le modèle ni la perte ne sont modifiés : le nombre d'epochs
+        devient un hyperparamètre réglé sur $\Dval$.
+\end{itemize}
+\end{remarque}
+
+\section*{3. Régularisation : définition et principes}
+
+\begin{definition}[régularisation, p.~18--19]\label{C3:regularisation}
+« Toute modification apportée à un algorithme d'apprentissage qui vise à réduire son erreur de généralisation mais pas son
+erreur d'entraînement » (Goodfellow et al., 2016). Forme courante : ajouter à l'objectif une pénalité qui limite la capacité,
+\[
+\Lc_{\mathrm{reg}}(\theta)=\Ltr(\theta)+\lambda\,\mathcal R(\theta),
+\]
+où $\mathcal R(\theta)$ est la pénalité et $\lambda\ge0$ l'hyperparamètre qui règle la force de la régularisation :
+$\lambda=0$, risque d'overfitting ; $\lambda$ trop grand, underfitting. On choisit $\lambda$ sur $\Dval$ (\ref{C3:hyperparametres}).
+\end{definition}
+
+\begin{remarque}[biais, coefficient par couche, p.~21 et 23]\label{C3:biais-lambda}\leavevmode
+\begin{itemize}
+  \item \textbf{On régularise les poids, pas les biais.} Un poids règle l'interaction entre deux variables : bien
+        l'ajuster demande de les observer dans beaucoup de conditions. Un biais n'agit que sur une variable (il décale
+        l'activation) et s'apprend de façon fiable avec moins de données. Le régulariser apporterait peu et
+        risquerait de créer de l'underfitting (Goodfellow, §7.1.1).
+  \item \textbf{Un $\lambda_\ell$ par couche ?} En théorie oui (échelles, sensibilités, rôles différents). En pratique,
+        chercher beaucoup d'hyperparamètres coûte cher : un seul $\lambda$ global est un bon compromis.
+\end{itemize}
+\end{remarque}
+
+\section*{4. Pénalités L2 (weight decay), L1, contrainte max-norm}
+
+\begin{definition}[régularisation L2, p.~24]\label{C3:L2}
+\[
+\Lc_{\mathrm{L2}}(\theta)=\Ltr(\theta)+\frac\lambda2\norm{\theta}_2^2,\qquad \norm{\theta}_2^2=\sum_j\theta_j^2,
+\qquad \nabla_\theta\Bigl(\frac\lambda2\norm{\theta}_2^2\Bigr)=\lambda\theta .
+\]
+Effets : décourage les grands poids ; pousse à utiliser tous les neurones « un peu » ; lisse les frontières de décision
+(figure p.~24 : l'optimum est tiré du minimum non régularisé vers l'origine).
+\end{definition}
+
+\begin{proposition}[L2 = weight decay, p.~24 et 64]\label{C3:weight-decay}
+La descente de gradient de pas $\eta$ appliquée à $\Lc_{\mathrm{L2}}$ s'écrit
+\[
+\theta\gets(1-\eta\lambda)\,\theta-\eta\,\nabla_\theta\Ltr(\theta).
+\]
+Chaque mise à jour multiplie d'abord les paramètres par $(1-\eta\lambda)$ : c'est le \emph{weight decay}. L2 est à la
+fois une pénalité sur la norme (vue théorique) et un rétrécissement multiplicatif des poids (vue optimiseur).
+\end{proposition}
+\begin{idee}
+$\nabla_\theta\Lc_{\mathrm{L2}}=\nabla_\theta\Ltr+\lambda\theta$ car $\dpart{}{\theta_j}\bigl(\frac\lambda2\sum_k\theta_k^2\bigr)=\lambda\theta_j$,
+donc $\theta\gets\theta-\eta(\nabla_\theta\Ltr+\lambda\theta)=(1-\eta\lambda)\theta-\eta\nabla_\theta\Ltr$.
+\end{idee}
+% À VÉRIFIER : slide 24, « every weight is decayed linearly toward zero » : la décroissance est multiplicative (facteur
+% 1 - eta*lambda à chaque pas, slide 64 « multiplicative weight shrinkage »), « linearly » = proportionnellement au poids.
+
+\begin{definition}[régularisation L1, p.~25]\label{C3:L1}
+\[
+\Lc_{\mathrm{L1}}(\theta)=\Ltr(\theta)+\lambda\norm{\theta}_1,\qquad \norm{\theta}_1=\sum_j|\theta_j|,
+\qquad \nabla_\theta\bigl(\lambda\norm{\theta}_1\bigr)=\lambda\sign(\theta),
+\]
+avec $\sign(\theta_j)=1$ si $\theta_j>0$, $-1$ si $\theta_j<0$, $0$ si $\theta_j=0$. Mise à jour :
+\[
+\theta\gets\theta-\eta\,\nabla_\theta\Ltr-\eta\lambda\,\sign(\theta).
+\]
+Effets : amène beaucoup de poids \textbf{exactement à zéro} ; crée des modèles creux (\emph{sparse}) ; réalise une
+sélection de variables implicite (\emph{feature selection}).
+\end{definition}
+
+\begin{proposition}[comparaison L1 / L2, p.~26 ; annale QCM 13]\label{C3:L1-L2}\leavevmode
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Propriété & L1 (Lasso) & L2 (Ridge)\\
+\midrule
+Terme de pénalité & $\lambda\norm{\theta}_1=\lambda\sum_j|\theta_j|$ & $\frac\lambda2\norm{\theta}_2^2=\frac\lambda2\sum_j\theta_j^2$\\
+Gradient & $\lambda\sign(\theta)$ & $\lambda\theta$\\
+Effet sur les poids & beaucoup de $\theta_j=0$ (sparse) & tous les $\theta_j$ petits (lisse)\\
+Interprétation & sélection de variables & rétrécissement des poids\\
+Différentiabilité & non différentiable en 0 & lisse partout\\
+Usage typique & interprétabilité, sparsité & stabilité, généralisation\\
+\bottomrule
+\end{tabular}
+\end{center}
+Pourquoi : la poussée L1 vers zéro a une intensité \textbf{constante} $\eta\lambda$, même pour un poids minuscule, qui
+finit donc à zéro ; la poussée L2, $\eta\lambda\theta_j$, est \textbf{proportionnelle} au poids et s'éteint près de zéro :
+les poids deviennent petits sans s'annuler (figure p.~26 : lignes de niveau en losange pour L1, en cercle pour L2).\\
+Keras (Lab~3, Q10 et Q13) : \code{kernel\_regularizer=regularizers.l2(0.001)} pénalise les poids d'une couche, pas ses
+biais ; de même \code{l1(0.001)} et \code{l1\_l2(l1=0.001, l2=0.001)}.
+\end{proposition}
+
+\begin{definition}[contrainte max-norm, p.~27]\label{C3:max-norm}
+Au lieu de pénaliser la perte, on \textbf{contraint} la norme de chaque vecteur de poids : $\norm{w_j^{(\ell)}}_2\le c$
+pour tous $j,\ell$. Après chaque mise à jour, les vecteurs qui violent la contrainte sont reprojetés :
+\[
+w_j^{(\ell)}\gets\frac{c}{\norm{w_j^{(\ell)}}_2}\,w_j^{(\ell)} .
+\]
+% À VÉRIFIER : slide 27, w_j^(l) n'est pas défini ; lecture retenue : vecteur des poids du neurone j de la couche l.
+Intérêt : évite les neurones morts (\emph{dead units}) dus à des pénalités L1/L2 trop fortes ; empêche l'explosion des
+poids (stabilité à grand learning rate) ; exploration plus rapide mais bornée. Contrairement aux pénalités, elle
+n'a aucun effet près de l'origine : elle n'agit que si les poids deviennent trop grands.
+\end{definition}
+
+\section*{5. Dropout}
+
+\begin{definition}[dropout, p.~28]\label{C3:dropout}
+But : réduire la co-adaptation entre neurones. Pendant l'entraînement, on désactive aléatoirement une fraction
+des neurones, avec un nouveau masque à chaque passe avant :
+\[
+a^{(\ell)}_{\mathrm{drop}}=m^{(\ell)}\had a^{(\ell)},\qquad m^{(\ell)}_j\sim\mathrm{Bernoulli}(p).
+\]
+Chaque neurone est \textbf{gardé avec probabilité $p$} et désactivé (sortie mise à zéro) avec probabilité $1-p$.
+\end{definition}
+
+\begin{proposition}[inverted dropout, p.~28]\label{C3:inverted-dropout}
+En divisant par $p$ les activations gardées,
+\[
+a^{(\ell)}_{\mathrm{drop}}=\frac{m^{(\ell)}}{p}\had a^{(\ell)}\quad\Longrightarrow\quad
+\E\bigl[a^{(\ell)}_{\mathrm{drop}}\bigr]=a^{(\ell)}\quad\text{(espérance sur le masque).}
+\]
+L'échelle des sorties est la même à l'entraînement et au test : au test, réseau entier, sans masque ni facteur correctif.
+\end{proposition}
+\begin{idee}
+$\E[m_j^{(\ell)}]=p$, donc $\E\bigl[m_j^{(\ell)}a_j^{(\ell)}/p\bigr]=a_j^{(\ell)}$ ; sans la division, l'espérance serait
+$p\,a^{(\ell)}$ et la couche suivante recevrait au test des entrées $1/p$ fois plus grandes qu'à l'entraînement.
+Exemple : $p=0{,}8$, $a=(1,\,2,\,3)$, $m=(1,\,0,\,1)$ donnent $a_{\mathrm{drop}}=(1{,}25\,;\,0\,;\,3{,}75)$.
+\end{idee}
+
+\begin{remarque}[entraînement, test, interprétation, p.~28--29 ; annale QCM 7 et 15]\label{C3:dropout-interpretation}\leavevmode
+\begin{itemize}
+  \item \textbf{Entraînement} : nouveau masque à chaque passe avant ; le réseau ne peut plus compter sur un neurone
+        particulier (décorrélation). \textbf{Test, inférence} : dropout désactivé, tous les neurones servent.
+  \item \textbf{Moyenne implicite de modèles} : chaque masque définit un sous-réseau ; le dropout revient à peu près à
+        entraîner un ensemble de sous-réseaux plus petits, le modèle final se comportant comme leur moyenne, ce qui
+        réduit la variance.
+  \item Il réduit l'\textbf{overfitting} sans ajouter de terme à la perte ni de paramètre, et sans augmenter la capacité.
+        Lab~3 : \code{Dropout(0.5)} après chaque couche cachée.
+\end{itemize}
+\end{remarque}
+
+% À VÉRIFIER : slide 28, p = probabilité de GARDER un neurone (Bernoulli(p), division par p). Sur l'illustration de la
+% slide 29 (image externe) : « set the output of each node to zero with probability P », P y est la probabilité de
+% DÉSACTIVER. Le Lab 3 utilise Dropout(0.5), valeur pour laquelle les deux conventions coïncident.
+\begin{alerte}[title={Attention aux notations : $p$ des slides, \code{rate} de Keras}]
+Slide p.~28 : $p$ est la probabilité de \textbf{garder} un neurone. Illustration p.~29 et Keras : la probabilité donnée
+est celle de \textbf{désactiver} ; dans \code{Dropout(rate)}, \code{rate} est la fraction des unités mises à zéro
+(documentation Keras), soit $\texttt{rate}=1-p$ : \code{Dropout(0.2)} correspond à $p=0{,}8$. Avec \code{Dropout(0.5)}
+(Lab~3), les deux lectures coïncident : toujours préciser la convention dans une réponse.
+\end{alerte}
+
+\section*{6. Data augmentation}
+
+\begin{definition}[data augmentation, p.~32--33]\label{C3:augmentation}
+But : améliorer la généralisation en agrandissant artificiellement le jeu d'entraînement. On ne change ni le modèle ni la
+perte : on transforme les entrées \textbf{en préservant leur sens}, donc leur étiquette,
+\[
+(x,y)\longrightarrow(T(x),y),\qquad
+\Lc_{\mathrm{aug}}(\theta)=\frac1N\sum_{i=1}^N\frac1{N_t}\sum_{t=1}^{N_t}\ell\bigl(h_\theta(T_t(x_i)),y_i\bigr),
+\qquad T_1,\dots,T_{N_t}\in\mathcal T.
+\]
+\begin{itemize}
+  \item \textbf{Images} : rotations, flips, recadrages (\emph{crops}), variations de couleur, bruit gaussien.
+        \textbf{Audio} : changement de hauteur (\emph{pitch shift}), étirement temporel, bruit additif.
+        \textbf{Texte} : synonymes, paraphrase, suppression de mots (\emph{word dropout}).
+  \item Effets : plus de diversité sans nouvelles étiquettes ; moins d'overfitting ; en espérance, le modèle apprend des
+        caractéristiques \textbf{invariantes} aux transformations choisies.
+  \item Elle ne s'applique qu'à $\Dtr$ (schéma p.~40--44). Lab~3 (Q17--20) : les critiques IMDB sont vectorisées en sac
+        de mots, donc permuter les mots ne change rien ; on supprime des mots et on en remplace par le jeton \code{<UNK>}.
+\end{itemize}
+\end{definition}
+
+\section*{7. Choix des hyperparamètres, workflow, K-fold}
+
+\begin{definition}[réglage des hyperparamètres, p.~38--44]\label{C3:hyperparametres}
+On cherche les hyperparamètres qui minimisent la perte de \textbf{validation} :
+\[
+\lambda^*=\argmin_\lambda\Lval\bigl(\theta^*(\lambda)\bigr),\qquad\theta^*(\lambda)=\text{paramètres obtenus en entraînant avec }\lambda.
+\]
+% À VÉRIFIER : slide 38, lambda désigne ici l'ensemble des hyperparamètres (eta, |B|, régularisation), et non le seul
+% coefficient de régularisation des slides 19 à 26.
+Ici $\lambda$ désigne tous les hyperparamètres : learning rate $\eta$, taille de mini-batch $|\Bc|$, régularisation
+(weight decay, dropout…). Méthodes : \emph{grid search} (tester toutes les combinaisons) ; \emph{random search}
+(configurations tirées au hasard) ; \emph{optimisation bayésienne} (recherche guidée).
+Workflow complet (p.~39--44) : découper en train, validation, test ; augmenter le train ; entraîner ; évaluer sur la
+validation ; régler les hyperparamètres, d'où le modèle final ; le tester sur le jeu de test.
+\end{definition}
+
+\begin{definition}[validation croisée K-fold, Lab~3, partie 2]\label{C3:kfold}
+Avec peu de données (Boston Housing : 404 exemples d'entraînement), on découpe le jeu d'entraînement en $K$ blocs
+(\emph{folds}). Pour chaque $i=1,\dots,K$, on entraîne un modèle \textbf{neuf} sur les $K-1$ autres blocs et on l'évalue
+sur le bloc $i$. Le score de validation est la moyenne des $K$ scores (avec leur écart-type). Lab~3 : $K=4$, métrique
+MAE ; on choisit ainsi le nombre d'epochs, puis on réentraîne un modèle final sur tout le jeu d'entraînement, évalué une
+seule fois sur le test. La partie 3 compare de la même façon SGD, Adagrad, RMSProp et Adam.
+\end{definition}
+
+\begin{remarque}[quand utiliser chaque technique, Lab~3, partie 2, Q11]\label{C3:synthese-lab}\leavevmode
+\begin{center}\small
+\begin{tabular}{@{}ll@{\hspace{1.6em}}ll@{}}
+\toprule
+Technique & Quand l'utiliser & Technique & Quand l'utiliser\\
+\midrule
+Réduire la taille du modèle & en premier, si overfitting & Data augmentation & données peu diverses\\
+Régularisation L2 & technique par défaut & Early stopping & toujours recommandé\\
+Régularisation L1 & sélection de variables & K-fold & petits jeux de données\\
+Dropout & très efficace en couches denses & Plus de données & la meilleure, si possible\\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{remarque}
+
+\section*{8. Optimisation : mini-batch, momentum, méthodes adaptatives}
+
+\begin{definition}[batch, mini-batch, SGD pur, p.~31 et 47]\label{C3:minibatch}
+Calculer le gradient sur les $N$ exemples à chaque mise à jour coûte cher. On l'estime sur un sous-ensemble aléatoire
+$\Bc$ : c'est la descente de gradient stochastique (SGD),
+\[
+\theta\gets\theta-\eta\,\nabla_\theta\frac1{|\Bc|}\sum_{i\in\Bc}\ell\bigl(h_\theta(x_i),y_i\bigr).
+\]
+\begin{center}\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+Méthode & Choix de $\Bc$ & Vitesse & Bruit du gradient\\
+\midrule
+Batch & $\Bc=\{1,\dots,N\}$ (tout le jeu) & lente & faible\\
+Mini-batch & $1<|\Bc|<N$ (un sous-ensemble) & moyenne & modéré\\
+SGD pur & $|\Bc|=1$ (un seul exemple) & rapide & élevé\\
+\bottomrule
+\end{tabular}
+\end{center}
+Le bruit du gradient diminue quand la taille du batch augmente ; il peut aider à sortir de minima locaux peu profonds
+mais rend la trajectoire instable (p.~47). « Vitesse » : coût d'une mise à jour. \emph{Epoch} : un passage complet sur
+les données d'entraînement. En pratique, « SGD » désigne la version mini-batch.
+\end{definition}
+% À VÉRIFIER : slide 31, la colonne « Speed » ne dit pas ce qui est mesuré ; lecture retenue : coût d'une mise à jour.
+% La slide 47 appelle « SGD » la version mini-batch et note le mini-batch B (au lieu de \mathcal{B}).
+
+\begin{remarque}[difficultés de la descente de gradient, p.~45--46]\label{C3:difficultes}\leavevmode
+\begin{itemize}
+  \item Choisir $\eta$ : trop petit, entraînement extrêmement lent ; trop grand, on dépasse le minimum et on peut
+        diverger. Un seul $\eta$ pour tous les paramètres est sous-optimal.
+  \item \textbf{Ravins} et \textbf{points selle} : le gradient est très petit dans une direction et très grand dans une
+        autre ; la descente de gradient oscille ou reste bloquée.
+\end{itemize}
+\end{remarque}
+
+\begin{definition}[SGD avec momentum, p.~48--50]\label{C3:momentum}
+Un vecteur vitesse $v_t$ accumule les gradients passés avec des poids à décroissance exponentielle :
+\[
+v_t\gets\beta\,v_{t-1}+\eta\,\nabla_\theta\Lc(\theta_{t-1}),\qquad \theta_t\gets\theta_{t-1}-v_t,
+\qquad\beta\ \text{coefficient de momentum (typiquement $0{,}9$).}
+\]
+Problème traité : SGD oscille dans les ravins étroits. Analogie : une bille lourde qui dévale une pente prend de la
+vitesse dans une direction constante, puis franchit les petites bosses et les plateaux au lieu d'osciller. Effet :
+déplacement plus rapide et plus régulier vers le minimum, trajectoire lissée.\\
+\emph{Lecture} (hors slides) : avec $v_0=0$, $v_t=\eta\sum_{k=1}^{t}\beta^{\,t-k}\nabla_\theta\Lc(\theta_{k-1})$, somme
+pondérée sans facteur $(1-\beta)$ : des gradients de même sens s'additionnent, des gradients de signes alternés se compensent.
+\end{definition}
+% À VÉRIFIER : slide 50, v_t est décrit comme « exponentially decaying moving average of past gradients », mais la formule
+% n'a pas de facteur (1 - beta) et contient eta : c'est une somme pondérée, pas une moyenne. Les indices vont de t-1 à t,
+% alors que les slides 52, 54 et 56 vont de t à t+1. Le coefficient est bien noté beta (vérifié sur le PDF, slides 50 et 57).
+
+\begin{definition}[Adagrad, p.~51--52]\label{C3:adagrad}
+Un learning rate \textbf{par paramètre}, adapté à tout son historique : pour chaque $\theta_i$,
+\[
+\theta_{t+1,i}\gets\theta_{t,i}-\frac{\eta}{\sqrt{G_{t,ii}}+\varepsilon}\,\nabla_{\theta_i}\Lc(\theta_t),
+\qquad G_t\ \text{matrice diagonale},
+\]
+% À VÉRIFIER : slide 52, G_t (matrice diagonale) n'est défini qu'en toutes lettres ; epsilon est hors de la racine (vérifié sur le PDF).
+$G_{t,ii}$ étant la somme des carrés des gradients passés par rapport à $\theta_i$. Grandes mises à jour pour les
+paramètres rarement mis à jour, petites pour les fréquents. Avantage : excellent sur les données creuses (langage).
+Défaut : la somme ne fait que croître, le learning rate devient très petit et l'apprentissage peut se bloquer.
+\end{definition}
+
+\begin{definition}[RMSProp, p.~53--54]\label{C3:rmsprop}
+La somme d'Adagrad est remplacée par une moyenne mobile à décroissance exponentielle $S_t$ des carrés des gradients :
+\[
+S_t\gets\beta\,S_{t-1}+(1-\beta)\bigl(\nabla_\theta\Lc(\theta_t)\bigr)^2,\qquad
+\theta_{t+1}\gets\theta_t-\frac{\eta}{\sqrt{S_t}+\varepsilon}\,\nabla_\theta\Lc(\theta_t),
+\]
+avec $\beta$ taux de décroissance (typiquement $0{,}99$), opérations coordonnée par coordonnée. Les gradients anciens
+sont « oubliés » : le dénominateur ne croît plus indéfiniment, le learning rate ne s'éteint plus.
+\end{definition}
+
+\begin{definition}[Adam, \emph{adaptive moment estimation}, p.~55--56]\label{C3:adam}
+Adam combine le momentum (premier moment) et l'adaptativité de RMSProp (second moment). Avec
+$g_t=\nabla_\theta\Lc(\theta_t)$, il entretient par paramètre une moyenne mobile des gradients et une de leurs carrés :
+\[
+m_t\gets\beta_1m_{t-1}+(1-\beta_1)\,g_t,\qquad v_t\gets\beta_2v_{t-1}+(1-\beta_2)\,g_t^2 .
+\]
+Correction de biais, puis mise à jour (valeurs usuelles : $\beta_1=0{,}9$, $\beta_2=0{,}999$, $\varepsilon=10^{-8}$) :
+\[
+\hat m_t=\frac{m_t}{1-\beta_1^t},\qquad \hat v_t=\frac{v_t}{1-\beta_2^t},\qquad
+\theta_{t+1}\gets\theta_t-\eta\,\frac{\hat m_t}{\sqrt{\hat v_t}+\varepsilon}.
+\]
+\end{definition}
+% À VÉRIFIER : slide 56, l'initialisation m_0 = v_0 = 0 n'est pas écrite ; v_t désigne ici le second moment alors que v_t
+% est la vitesse du momentum sur la slide 50, et la slide 55 appelle « velocity » le premier moment m_t.
+\begin{remarque}[lecture d'Adam ; annale QCM 9 et 16]\label{C3:adam-lecture}\leavevmode
+\begin{itemize}
+  \item \textbf{Correction de biais} (justification standard, absente des slides) : $m_0=v_0=0$ tire les premières
+        moyennes vers zéro. Pour $t=1$ : $m_1=(1-\beta_1)g_1=0{,}1\,g_1$ et $\hat m_1=m_1/(1-\beta_1)=g_1$.
+  \item Learning rate \textbf{adaptatif par paramètre} : Adagrad, RMSProp, Adam (pas SGD ni momentum).
+  \item Adam diffère de SGD par ses moyennes mobiles des gradients et de leurs carrés, qui adaptent les pas. Il garde
+        des hyperparamètres ($\eta$, $\beta_1$, $\beta_2$, $\varepsilon$) et contient un terme de type momentum. Ici $v_t$
+        est le second moment ; dans le momentum (\ref{C3:momentum}), la même lettre désigne la vitesse.
+\end{itemize}
+\end{remarque}
+
+\begin{remarque}[récapitulatif et conseils pratiques, p.~57]\label{C3:optimiseurs}\leavevmode
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+Optimiseur & Idée clé & Avantages & Inconvénients\\
+\midrule
+SGD & mise à jour simple par le gradient & bonne généralisation, peu de mémoire & lent ; sensible à $\eta$ ; oscille dans les ravins\\
+Momentum & ajoute une vitesse à SGD & converge plus vite ; amortit le bruit & peut dépasser le minimum ; hyperparamètre $\beta$ en plus\\
+Adagrad (p.~52) & learning rate par paramètre & excellent sur données creuses & learning rate qui s'éteint\\
+RMSProp & learning rates adaptatifs, décroissance exponentielle & corrige Adagrad ; convergence rapide & reste sensible au learning rate global $\eta$\\
+Adam & combine momentum et RMSProp & rapide, robuste ; bon choix par défaut & parfois un peu moins bonne généralisation qu'un SGD bien réglé\\
+\bottomrule
+\end{tabularx}
+\end{center}
+% À VÉRIFIER : le tableau de la slide 57 n'a pas de ligne Adagrad ; celle-ci est reconstituée à partir de la slide 52.
+Pas de meilleur optimiseur universel (No Free Lunch) : choisir selon les données, la taille du modèle, le budget de
+réglage. Conseils : commencer par Adam ; si la généralisation finale prime et qu'on peut régler, essayer de passer à SGD
+avec momentum en fin d'entraînement ; toujours régler $\eta$ ; utiliser un \emph{learning-rate schedule} ou un \emph{warmup}.
+\end{remarque}
+
+\section*{9. Compléments théoriques (annexes des slides)}
+
+\begin{theoreme}[décomposition biais--variance, p.~63]\label{C3:biais-variance}
+Soit $\hat f(x;\Dc)$ un prédicteur entraîné sur le jeu $\Dc$, et une cible $y=f^*(x)+\varepsilon$ avec
+$\E[\varepsilon\mid x]=0$, $\Var(\varepsilon\mid x)=\sigma^2$. En un point $x$ fixé,
+\[
+\E_{\Dc,\varepsilon}\bigl[(\hat f(x)-y)^2\bigr]
+=\underbrace{\bigl(\E_{\Dc}[\hat f(x)]-f^*(x)\bigr)^2}_{\text{biais}^2}
++\underbrace{\Var_{\Dc}\bigl(\hat f(x)\bigr)}_{\text{variance}}
++\underbrace{\sigma^2}_{\text{bruit}}.
+\]
+Biais : erreur moyenne par rapport à la vraie cible. Variance : sensibilité aux variations du jeu de données.
+$\sigma^2$ : bruit irréductible. \textbf{Overfitting $\Rightarrow$ biais faible, variance forte.}
+\end{theoreme}
+\begin{idee}
+Avec $\bar f=\E_{\Dc}[\hat f(x)]$, écrire $\hat f-y=(\hat f-\bar f)+(\bar f-f^*)-\varepsilon$ et développer le carré : les
+termes croisés sont d'espérance nulle ($\E_{\Dc}[\hat f-\bar f]=0$, $\E[\varepsilon\mid x]=0$, $\varepsilon$ indépendant de $\Dc$).
+\end{idee}
+
+\begin{theoreme}[convexité de l'objectif régularisé L2, p.~62]\label{C3:convexite}
+Si $L(\theta)$ est convexe et $\lambda\ge0$, alors $J(\theta)=L(\theta)+\frac\lambda2\norm{\theta}_2^2$ est convexe ; si
+$\lambda>0$, $J$ est $\lambda$-\textbf{fortement convexe}.
+\end{theoreme}
+\begin{idee}
+Somme de fonctions convexes ; et $f$ est $\alpha$-fortement convexe si $f-\frac\alpha2\norm{\cdot}^2$ est convexe
+(Bubeck) : ici $J-\frac\lambda2\norm{\theta}^2=L$. Attention : la perte d'un réseau n'est pas convexe en $\theta$ (p.~11).
+\end{idee}
+
+\begin{theoreme}[convergence de la descente de gradient, p.~61]\label{C3:convergence}
+Soit $\Lc:\R^d\to\R$ convexe, différentiable et $L$-lisse : $\norm{\nabla\Lc(x)-\nabla\Lc(y)}\le L\norm{x-y}$ ($L$ est ici
+une constante de Lipschitz, pas le nombre de couches). Pour $\theta_{k+1}=\theta_k-\eta\nabla\Lc(\theta_k)$ avec un pas
+$\eta\le\frac1L$, et $\theta^*$ un minimiseur,
+\[
+\Lc(\theta_k)-\Lc(\theta^*)\le\frac{\norm{\theta_0-\theta^*}^2}{2\eta k}\qquad\text{(erreur en $1/k$ ; preuve admise, Bubeck §3.2).}
+\]
+\end{theoreme}
+
+\begin{horscours}[batch normalization]\label{C3:batchnorm}
+Citée p.~58. Normaliser les sorties d'une couche sur le mini-batch stabilise et accélère
+l'entraînement ; comme le dropout, elle agit autrement au test.
+\end{horscours}
+
+\begin{horscours}[weight decay et L2 avec Adam]\label{C3:adamw}
+\ref{C3:weight-decay} vaut pour SGD. Avec Adam, le terme $\lambda\theta$ est divisé par
+$\sqrt{\hat v_t}$ : ce n'est plus un weight decay uniforme (AdamW l'applique directement aux poids).
+\end{horscours}
+
+\begin{piege}
+\begin{itemize}
+  \item \textbf{Dropout} : $p$ des slides $=$ probabilité de garder, \code{rate} de Keras $=$ probabilité de désactiver.
+        Il n'est actif qu'à l'entraînement : au test, ni masque ni facteur correctif (\ref{C3:inverted-dropout}).
+  \item \textbf{Régler sur le jeu de test} : interdit. $\lambda$, epochs, architecture se choisissent sur $\Dval$ (\ref{C3:split}).
+  \item \textbf{Statistiques de normalisation} : moyenne et écart-type calculés sur le jeu d'entraînement seul, puis
+        appliqués tels quels au test, jamais recalculés sur le test (Lab~3, partie 2, Q2).
+  \item \textbf{$\lambda$ trop grand} $=$ underfitting ; que la régularisation fasse monter $\Ltr$ est normal (\ref{C3:regularisation}).
+  \item \textbf{L1 et L2 inversées} : L1 $\to$ zéros exacts, sparsité ; L2 $\to$ poids petits mais non nuls, weight decay
+        (\ref{C3:L1-L2}). On ne régularise pas les biais (\ref{C3:biais-lambda}).
+  \item \textbf{« Adam n'a pas d'hyperparamètre »} : faux ($\eta$, $\beta_1$, $\beta_2$, $\varepsilon$) ; toujours régler
+        $\eta$ (\ref{C3:optimiseurs}).
+  \item \textbf{Early stopping sans restaurer les meilleurs poids} : on garde le modèle de la dernière epoch, déjà en
+        overfitting. On surveille $\Lval$, pas $\Ltr$ (\ref{C3:es-pratique}).
+  \item \textbf{Data augmentation} : sur le jeu d'entraînement seul. \textbf{K-fold} : modèle neuf à chaque bloc.
+\end{itemize}
+\end{piege}
+
+\begin{liens}
+\begin{itemize}
+  \item Capacité $\leftrightarrow$ biais--variance $\leftrightarrow$ under/overfitting (\ref{C3:capacite}, \ref{C3:biais-variance}).
+        RMSProp $=$ Adagrad avec une moyenne mobile ; Adam $=$ momentum $+$ RMSProp $+$ correction de biais.
+  \item \textbf{C1} : modèle $h_\theta$, activations, pertes ; nombre de paramètres d'une couche, donc capacité ; sans
+        activation non linéaire, le réseau est une fonction affine (slides CH3, p.~60 et 65).
+  \item \textbf{C2} : la rétropropagation fournit le gradient $\nabla_\theta\Lc$ utilisé par tous les optimiseurs ; avec
+        une pénalité L2, on ajoute $\lambda W^{(\ell)}$ au gradient par rapport à $W^{(\ell)}$.
+  \item \textbf{C4} : dans un CNN, la data augmentation porte sur les images ; le dropout se place surtout après les
+        couches denses ; le partage de poids des convolutions réduit le nombre de paramètres.
+\end{itemize}
+\end{liens}
+
+\end{document}

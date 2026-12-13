@@ -1,0 +1,295 @@
+\documentclass[11pt,a4paper]{article}
+\input{../preambule.tex}
+% Réglage local : listes un peu plus serrées (fiche dense).
+\setlist{itemsep=0pt,topsep=2pt,parsep=0pt}
+\begin{document}
+\fiche{Lab3}{Régularisation en pratique}{Lab 3 -- Regularization in Deep Learning}
+
+\textit{À lire avant de refaire le TP. Renvois : « C3.17 » = fiche C3, énoncé n°17. Fiches associées : \textbf{C3} (et C1 pour
+le compte des paramètres). Source : énoncé \code{exercices/Lab3\_Regularization\_todo.pdf} : partie~1, IMDB (Q1--23) ;
+partie~2, Boston Housing (Q1--11) ; partie~3, optimiseurs (Q1--9). Ce qui est propre à Keras vient de sa documentation
+(hors slides). Les « Réponse » ne donnent que ce qui se calcule sans exécuter le code.}
+
+% =====================================================================
+\begin{exo}[Partie 1, §1--2 (Q1--3) : données IMDB et vectorisation multi-hot]
+\outils Entrée de taille fixe d'une couche dense (\renvoi{C1.3}{C1:dense}) ; sortie sigmoid, labels dans $\{0,1\}$
+(\renvoi{C1.15}{C1:sortie}).
+
+\meth
+\begin{itemize}
+  \item \code{imdb.load\_data(num\_words=10000)} : une critique est une liste d'entiers de longueur variable, chaque entier
+        étant le rang d'un mot par fréquence. Les mots plus rares deviennent l'indice 2 (\code{<UNK>}) ; 0 et 1 sont réservés.
+  \item \code{vectorize\_sequences} : une matrice de zéros, puis \code{results[i, sequence] = 1.} pour chaque critique
+        (indexation par une liste). Labels : \code{np.asarray(...).astype("float32")}.
+  \item Vocabulaire : le titre de l'énoncé dit « one-hot », mais chaque vecteur contient plusieurs 1. C'est du
+        \emph{multi-hot}, un sac de mots (\emph{bag-of-words}) : on perd l'ordre et le nombre d'occurrences.
+\end{itemize}
+
+\rep \code{x\_train} et \code{x\_test} : \code{(25000, 10000)} ; \code{y\_train} et \code{y\_test} : \code{(25000,)}. En
+\code{float32}, chaque matrice pèse $25\,000\times10\,000\times4=10^9$ octets, soit 1~Go. Le nombre de 1 d'une ligne est le
+nombre de mots \emph{distincts} de la critique.
+\end{exo}
+
+% =====================================================================
+\begin{exo}[Partie 1, §3 (Q4--9) : effet de la taille du modèle]
+\outils Paramètres d'une \code{Dense} (\renvoi{C1.21}{C1:params}) ; epoch et itérations (\renvoi{C1.19}{C1:epoch}) ;
+overfitting (\renvoi{C3.3}{C3:overfitting}) ; capacité (\renvoi{C3.4}{C3:capacite}) ; lecture des courbes
+(\renvoi{C3.7}{C3:courbes}) ; biais--variance (\renvoi{C3.32}{C3:biais-variance}).
+
+\meth
+\begin{itemize}
+  \item Une fonction qui prend le nombre d'unités : deux \code{Dense(units, "relu")}, une \code{Dense(1, "sigmoid")},
+        compilée avec \code{rmsprop}, \code{binary\_crossentropy} et \code{metrics=["acc"]}. Elle resservira jusqu'à la Q21.
+  \item \code{fit(..., epochs=20, batch\_size=512, validation\_data=(x\_test, y\_test))} ; courbes dans
+        \code{history.history} (clés \code{loss}, \code{acc}, \code{val\_loss}, \code{val\_acc}) ; epoch du minimum :
+        \code{np.argmin(val\_loss) + 1}.
+  \item On compare l'epoch du minimum de \code{val\_loss}, sa remontée ensuite, et la \code{loss} d'entraînement.
+\end{itemize}
+% À VÉRIFIER : énoncé p. 2, Q6 : « using (x_test, y_test) as validation data ». Vérifié sur le texte du PDF.
+\emph{Remarque sur l'énoncé.} Q6 valide sur le jeu de test. Un jeu qui sert à choisir l'epoch d'arrêt ou à comparer des
+modèles n'est plus un jeu de test (\renvoi{C3.6}{C3:split}) : savoir le dire à l'examen.
+
+\smallskip\noindent
+\begin{minipage}[t]{0.63\linewidth}\vspace{0pt}\small
+\begin{tabular}{@{}lllr@{}}
+\toprule
+Modèle & Couches & Détail par couche & Total\\
+\midrule
+original & $10\,000$--16--16--1 & $160\,016+272+17$ & $160\,305$\\
+smaller & $10\,000$--4--4--1 & $40\,004+20+5$ & $40\,029$\\
+bigger & $10\,000$--512--512--1 & $5\,120\,512+262\,656+513$ & $5\,383\,681$\\
+\bottomrule
+\end{tabular}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.35\linewidth}\vspace{0pt}\raggedright
+\rep Par couche : $(n_{\text{in}}+1)\,n_{\text{out}}$ paramètres ; presque tout est dans la première. Une epoch :
+$\lceil25\,000/512\rceil=49$ mises à jour (48 batchs de 512, un de 424), soit 980 en 20 epochs.
+\end{minipage}
+\end{exo}
+
+% =====================================================================
+\begin{exo}[Partie 1, §4 (Q10--13) : régularisation L2, L1, L1+L2]
+\outils Régularisation et rôle de $\lambda$ (\renvoi{C3.10}{C3:regularisation}) ; L2 et weight decay (\renvoi{C3.12}{C3:L2},
+\renvoi{C3.13}{C3:weight-decay}) ; L1 (\renvoi{C3.14}{C3:L1}) ; comparaison (\renvoi{C3.15}{C3:L1-L2}) ; biais non
+régularisés (\renvoi{C3.11}{C3:biais-lambda}) ; capacité effective (\renvoi{C3.4}{C3:capacite}).
+
+\meth
+\begin{itemize}
+  \item \code{kernel\_regularizer=regularizers.l2(0.001)} dans les deux couches cachées, pas dans la sortie ; puis
+        \code{regularizers.l1(0.001)} et \code{regularizers.l1\_l2(l1=0.001, l2=0.001)}.
+  \item Convention de Keras : \code{l2(c)} ajoute $c\sum w^2$ à la perte ; le cours écrit
+        $\frac\lambda2\lVert\theta\rVert_2^2$, donc $c=\lambda/2$. \code{l1(c)} ajoute $c\sum|w|$, comme dans le cours.
+  \item Piège de lecture : dans Keras, \code{loss} et \code{val\_loss} \textbf{contiennent la pénalité}. Une \code{val\_loss}
+        plus haute ne veut pas dire un modèle moins bon : regarder \code{val\_acc} et la forme de la courbe.
+\end{itemize}
+\indic Q12 : mêmes fonctions représentables, mais lesquelles l'apprentissage atteint-il encore ? Q13 : comparer la
+poussée vers zéro de L1 ($\eta\lambda$, constante) et celle de L2 ($\eta\lambda\theta_j$).
+
+\rep Les modèles L2, L1 et L1+L2 ont $160\,305$ paramètres, comme l'original : un régulariseur n'en ajoute aucun. La
+pénalité porte sur $10\,000\times16+16\times16=160\,256$ poids (ni les biais, ni la couche de sortie).
+\end{exo}
+
+% =====================================================================
+\begin{exo}[Partie 1, §5 (Q14--16) : dropout]
+\outils Dropout (\renvoi{C3.17}{C3:dropout}) ; inverted dropout (\renvoi{C3.18}{C3:inverted-dropout}) ; entraînement, test,
+moyenne de sous-réseaux (\renvoi{C3.19}{C3:dropout-interpretation}) ; encadré de C3 sur $p$ et \code{rate}.
+
+\meth
+\begin{itemize}
+  \item \code{layers.Dropout(0.5)} après chacune des deux couches cachées, jamais après la sortie. \code{rate} est la
+        fraction d'unités \textbf{désactivées} : $\texttt{rate}=1-p$, où $p$ est la probabilité de garder des slides.
+  \item Rien à écrire pour le test : Keras active le dropout dans \code{fit} et le coupe dans \code{evaluate}, dans
+        \code{predict} et pour \code{val\_loss}. La \code{loss} et la \code{val\_loss} ne sont donc pas mesurées sur le même réseau.
+\end{itemize}
+
+\rep Une couche \code{Dropout} a 0 paramètre et garde la forme \code{(None, 16)} : le total reste $160\,305$. Avec
+\code{rate} $=0{,}5$, les activations gardées sont multipliées par $1/(1-0{,}5)=2$.
+\end{exo}
+
+% =====================================================================
+\begin{exo}[Partie 1, §6 (Q17--20) : augmentation de données texte]
+\outils Data augmentation : transformer l'entrée en gardant l'étiquette, sur le jeu d'entraînement seulement
+(\renvoi{C3.20}{C3:augmentation}).
+
+\meth
+\begin{itemize}
+  \item \code{augment\_sequence} : un tirage \code{r} uniforme par mot. \code{r < drop\_prob} : on saute le mot ;
+        \code{r < drop\_prob + unk\_prob} : on ajoute l'indice 2 ; sinon on garde. Trop court : \code{sequence[:min\_len]}.
+  \item \code{keras.utils.Sequence} : \code{\_\_len\_\_} (nombre de batchs par epoch), \code{\_\_getitem\_\_(idx)} (le batch
+        \code{(x, y)} déjà vectorisé), \code{on\_epoch\_end} (mélange). On l'instancie sur \code{train\_data}, pas sur \code{x\_train}.
+  \item \code{model.fit(generator, epochs=20, validation\_data=...)} sans \code{batch\_size} (le générateur le fixe) ; la
+        validation n'est pas augmentée. \emph{Final gap} : \code{val\_loss[-1] - loss[-1]}.
+\end{itemize}
+\indic Pourquoi l'énoncé écarte la permutation : que devient le vecteur multi-hot quand on change l'ordre des mots ?
+
+\rep \code{len(generator)} $=\lceil25\,000/512\rceil=49$ ; batch complet : \code{(512, 10000)} et \code{(512,)}, dont 256
+critiques augmentées (\code{aug\_ratio=0.5}). Chaque mot d'une critique augmentée est gardé avec probabilité
+$1-0{,}10-0{,}10=0{,}80$.
+\end{exo}
+
+% =====================================================================
+\begin{exo}[Partie 1, §7 (Q21--22) : early stopping]
+\outils Early stopping et patience (\renvoi{C3.8}{C3:early-stopping}) ; restauration des meilleurs poids
+(\renvoi{C3.9}{C3:es-pratique}).
+
+\meth Le callback \code{keras.callbacks.EarlyStopping}, avec \code{monitor="val\_loss"}, \code{patience=3} et
+\code{restore\_best\_weights=True}, passé à \code{fit} par \code{callbacks=[...]}, avec \code{epochs=50}. Reconstruire le
+modèle avant, sinon on poursuit l'entraînement précédent. Le nombre d'epochs effectuées est la longueur de
+\code{history.history["val\_loss"]}.
+
+\rep Si le minimum de \code{val\_loss} est à l'epoch $t^*$, Keras s'arrête à l'epoch $t^*+3$ (trois epochs de suite sans
+amélioration), et au plus tard à l'epoch 50.
+\end{exo}
+
+% =====================================================================
+\begin{exo}[Partie 1, §8 (Q23) : synthèse]
+\outils Tableau des techniques (\renvoi{C3.23}{C3:synthese-lab}) ; No Free Lunch (\renvoi{C3.5}{C3:occam-nfl}).
+\meth Garder les historiques dans un dictionnaire. Regarder trois choses par modèle : la valeur du minimum, son epoch, la
+remontée qui suit. Les minima des modèles L1 et L2 contiennent la pénalité : ajouter \code{val\_acc}.
+\end{exo}
+
+% =====================================================================
+\begin{exo}[Partie 2, §9--11 (Q1--3) : données, normalisation, modèle de régression]
+\outils Sortie linéaire et \code{mse} en régression (\renvoi{C1.15}{C1:sortie}) ; MSE (\renvoi{C1.14}{C1:pertes}) ;
+paramètres (\renvoi{C1.21}{C1:params}) ; rôle du test (\renvoi{C3.6}{C3:split}) ; encadré « Pièges classiques » de C3.
+
+\meth
+\begin{itemize}
+  \item \code{mean = x\_train.mean(axis=0)}, \code{std = x\_train.std(axis=0)}, puis \code{(x - mean) / std} pour le train
+        \textbf{et} pour le test, avec les mêmes \code{mean} et \code{std}.
+  \item Les cibles ne sont pas normalisées. Elles sont en \textbf{milliers de dollars} (l'énoncé ne le dit pas) :
+        multiplier par $1\,000$ pour répondre « en dollars ».
+  \item Deux \code{Dense(64, "relu")}, puis \code{Dense(1)} sans activation ; \code{loss="mse"}, \code{metrics=["mae"]}.
+\end{itemize}
+
+\rep Formes : \code{(404, 13)} et \code{(102, 13)} ; cibles \code{(404,)} et \code{(102,)}.
+Modèle 13--64--64--1 : $(13+1)\times64=896$ ; $(64+1)\times64=4\,160$ ; $64+1=65$ ; total $5\,121$ paramètres.
+\end{exo}
+
+% =====================================================================
+\begin{exo}[Partie 2, §12 (Q4--5) : validation croisée K-fold]
+\outils K-fold (\renvoi{C3.22}{C3:kfold}) ; train, validation, test (\renvoi{C3.6}{C3:split}) ; SGD pur, $|\Bc|=1$
+(\renvoi{C3.24}{C3:minibatch}).
+
+\meth
+\begin{itemize}
+  \item \code{n = len(x\_train) // k}. Fold $i$ : validation \code{x[i*n:(i+1)*n]} ; entraînement : le reste, par
+        \code{np.concatenate([x[:i*n], x[(i+1)*n:]])} ; même découpage pour \code{y}.
+  \item Un \code{build\_model()} \textbf{neuf} à chaque fold ; \code{evaluate} renvoie \code{[mse, mae]} ; résumé par
+        \code{np.mean} et \code{np.std}.
+\end{itemize}
+% À VÉRIFIER : énoncé p. 5, Q4 : « 100 epochs (batch_size=1) » ; p. 6, Q10 : « with batch_size=16 ». Vérifié sur le texte du PDF.
+\emph{Remarque sur l'énoncé.} \code{batch\_size=1} (Q4) est le SGD pur du cours : exécution longue, courbes bruitées. Q10
+passe ensuite à \code{batch\_size=16} (exercice 11).
+
+\rep $404\ //\ 4=101$ exemples par fold de validation, 303 pour l'entraînement ; 4 modèles. Avec \code{batch\_size=1} : 303
+mises à jour par epoch, soit $30\,300$ en 100 epochs pour chaque fold.
+\end{exo}
+
+% =====================================================================
+\begin{exo}[Partie 2, §13--14 (Q6--9) : MAE par epoch et lissage]
+\outils Lecture des courbes (\renvoi{C3.7}{C3:courbes}) ; nombre d'epochs choisi sur la validation
+(\renvoi{C3.21}{C3:hyperparametres}) ; moyenne mobile exponentielle, de la même forme que dans RMSProp
+(\renvoi{C3.28}{C3:rmsprop}).
+
+\meth
+\begin{itemize}
+  \item \code{fit} avec \code{validation\_data=(val\_x, val\_y)} et \code{epochs=500} ; pour chaque fold, garder
+        \code{history.history["val\_mae"]}, puis moyenner par epoch (\code{np.mean(..., axis=0)}).
+  \item \code{smooth\_curve} : le premier point est recopié, puis \code{s = factor * s\_prec + (1 - factor) * p}.
+  \item Piège d'indice : on lisse \code{average\_mae\_history[10:]}, donc l'indice $i$ de la courbe lissée est l'epoch $i+11$.
+\end{itemize}
+
+\rep 500 valeurs moyennes, 490 après avoir écarté 10 epochs ; $303\times500=151\,500$ mises à jour par fold. Avec
+\code{factor} $=0{,}9$, le point vieux de $k$ epochs pèse $0{,}1\times0{,}9^k$ : la courbe lissée moyenne à peu près les
+$1/(1-0{,}9)=10$ dernières epochs.
+\end{exo}
+
+% =====================================================================
+\begin{exo}[Partie 2, §15--16 (Q10--11) : modèle final et tableau de synthèse]
+\outils Workflow complet (\renvoi{C3.21}{C3:hyperparametres}) ; le test sert une seule fois (\renvoi{C3.6}{C3:split}) ;
+tableau des techniques (\renvoi{C3.23}{C3:synthese-lab}).
+
+\meth Un modèle neuf, \code{fit} sur les 404 exemples avec l'epoch optimale et \code{batch\_size=16}, sans validation ; un seul
+\code{evaluate} sur le test. Q11 : pour chaque ligne du tableau, savoir dire le principe en une phrase et ce que le TP a montré.
+
+\indic L'epoch optimale a été trouvée avec \code{batch\_size=1} : comparer les nombres de mises à jour par epoch.
+
+\rep $\lceil404/16\rceil=26$ mises à jour par epoch (25 batchs de 16 et un de 4), contre 303 pendant la validation croisée.
+\end{exo}
+
+% =====================================================================
+\begin{exo}[Partie 3 (Q1--9) : comparaison des optimiseurs]
+\outils SGD mini-batch (\renvoi{C3.24}{C3:minibatch}) ; choix de $\eta$ (\renvoi{C3.25}{C3:difficultes}) ; Adagrad
+(\renvoi{C3.27}{C3:adagrad}) ; RMSProp (\renvoi{C3.28}{C3:rmsprop}) ; Adam (\renvoi{C3.29}{C3:adam}) ; récapitulatif
+(\renvoi{C3.31}{C3:optimiseurs}) ; No Free Lunch (\renvoi{C3.5}{C3:occam-nfl}).
+
+\meth
+\begin{itemize}
+  \item \code{compile(optimizer=optimizer, ...)} avec une chaîne : Keras prend ses réglages par défaut, $\eta=0{,}01$ pour
+        \code{sgd} (sans momentum) et $\eta=0{,}001$ pour \code{adagrad}, \code{rmsprop}, \code{adam}. Les quatre optimiseurs
+        ne partent donc pas du même learning rate.
+  \item \code{run\_kfold\_for\_optimizer} : la boucle de la partie 2, qui renvoie un dictionnaire (nom, MAE par fold, moyenne
+        des \code{val\_mae} par epoch). Epoch optimale : \code{argmin} de la courbe lissée, plus 11.
+  \item Piège : un entraînement peut diverger (perte \code{nan}) ; utiliser \code{np.nanmean} et compter les folds concernés.
+\end{itemize}
+\indic Q9 : relier chaque courbe à sa formule de mise à jour. Qui a un pas fixe ? un pas qui ne peut que décroître ?
+
+\rep Même modèle, $5\,121$ paramètres. Avec un batch de 16 : $\lceil303/16\rceil=19$ mises à jour par epoch (18 batchs de 16 et
+un de 15), soit $3\,800$ en 200 epochs. En tout $4\times4=16$ entraînements, plus 4 modèles finaux.
+\end{exo}
+
+% =====================================================================
+\section*{Synthèse : type de question $\to$ méthode}
+{\small\renewcommand{\arraystretch}{1.1}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{0.25\linewidth}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Type de question & Méthode\\
+\midrule
+Compter les paramètres & $(n_{\text{in}}+1)\,n_{\text{out}}$ par \code{Dense} ; 0 pour \code{Dropout} et pour un régulariseur
+(\renvoi{C1.21}{C1:params}).\\
+Mises à jour par epoch & $\lceil N/|\Bc|\rceil$, $N$ étant le nombre d'exemples d'entraînement utilisés
+(\renvoi{C1.19}{C1:epoch}).\\
+Détecter l'overfitting & \code{loss} qui baisse, \code{val\_loss} qui remonte ; donner l'epoch du minimum
+(\renvoi{C3.7}{C3:courbes}).\\
+Comparer des capacités & Epoch du minimum, vitesse de remontée ; biais--variance (\renvoi{C3.4}{C3:capacite},
+\renvoi{C3.32}{C3:biais-variance}).\\
+Pénalité L1 ou L2 & \code{kernel\_regularizer} ; \code{val\_loss} contient la pénalité (\renvoi{C3.12}{C3:L2},
+\renvoi{C3.14}{C3:L1}, \renvoi{C3.15}{C3:L1-L2}).\\
+Dropout & Après les couches cachées ; $\texttt{rate}=1-p$ ; inactif au test (\renvoi{C3.17}{C3:dropout},
+\renvoi{C3.19}{C3:dropout-interpretation}).\\
+Augmenter des données & Changer l'entrée \emph{vue par le modèle}, garder l'étiquette ; train seulement
+(\renvoi{C3.20}{C3:augmentation}).\\
+Arrêter au bon moment & \code{EarlyStopping}, patience, \code{restore\_best\_weights=True}
+(\renvoi{C3.8}{C3:early-stopping}, \renvoi{C3.9}{C3:es-pratique}).\\
+Normaliser & Moyenne et écart-type du jeu d'entraînement, appliqués tels quels au test.\\
+Évaluer sur peu de données & K-fold : un modèle neuf par fold, moyenne et écart-type des scores (\renvoi{C3.22}{C3:kfold}).\\
+Choisir le nombre d'epochs & Moyenne des \code{val\_mae} par epoch, lissage, \code{argmin} corrigé du décalage d'indice.\\
+Interpréter une MAE & Même unité que la cible : ici des milliers de dollars, donc $\times\,1\,000$.\\
+Comparer des optimiseurs & Relier chaque courbe à la formule de mise à jour et au learning rate (\renvoi{C3.31}{C3:optimiseurs}).\\
+\bottomrule
+\end{tabularx}}
+
+\section*{Questions de cours que ce TP peut inspirer à l'examen}
+{\small Réponses courtes à la fin du corrigé (\code{corriges/Lab3\_corrige.pdf}), dans le même ordre.
+\begin{enumerate}
+  \item Comment une critique IMDB est-elle encodée avant et après la vectorisation ? Que perd-on ?
+  \item Combien de paramètres a le modèle $10\,000$--16--16--1 ? Dans quelle couche sont-ils presque tous ?
+  \item Comment reconnaît-on l'overfitting sur les courbes de perte ? Pourquoi le plus gros modèle sur-apprend-il plus tôt ?
+  \item À nombre de paramètres égal, pourquoi le modèle L2 se comporte-t-il autrement que l'original, et pourquoi son
+        minimum de \code{val\_loss} est-il plus haut ?
+  \item Quelle différence entre L1 et L2 pour les poids ? Pourquoi L1 crée-t-elle de la sparsité ?
+  \item Que fait \code{Dropout(0.5)} à l'entraînement et au test ? Pourquoi cela réduit-il l'overfitting ?
+  \item Avec du dropout, pourquoi la perte d'entraînement peut-elle dépasser la perte de validation ?
+  \item Pourquoi permuter les mots n'augmente-t-il pas les données ici ? Quelle augmentation utilise-t-on, sur quel jeu ?
+  \item À quoi servent \code{patience=3} et \code{restore\_best\_weights=True} dans \code{EarlyStopping} ?
+  \item Pourquoi est-il discutable de valider sur le jeu de test, comme le fait la partie 1 ?
+  \item Pourquoi normaliser les entrées, et pourquoi avec les statistiques du jeu d'entraînement ?
+  \item En régression, pourquoi une sortie linéaire, la MSE comme perte et la MAE comme métrique ? Que signifie une MAE de
+        $2{,}5$ sur Boston Housing ?
+  \item Pourquoi une validation croisée K-fold sur Boston Housing ? Décrire la procédure pour $K=4$.
+  \item À quoi sert le lissage exponentiel de la courbe de MAE ? Pourquoi écarter les dix premières epochs ?
+  \item Comparer SGD, Adagrad, RMSprop et Adam sur ce TP : qui converge vite, qui diverge, qui est lent, et pourquoi ?
+\end{enumerate}}
+
+\end{document}

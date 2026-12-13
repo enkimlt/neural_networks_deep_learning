@@ -1,0 +1,426 @@
+\documentclass[11pt,a4paper]{article}
+\input{../preambule.tex}
+
+% ---------- Local : une « recette » = encadré méthode numéroté sur le compteur de la fiche
+\newenvironment{recette}[2][]{\par\refstepcounter{definition}\ifx\relax#1\relax\else\label{#1}\fi
+  \begin{methode}[Méthode~\thedefinition~-- #2]}{\end{methode}}
+\newcommand{\Quand}{\textbf{Quand\,?}~}
+\newcommand{\Etapes}{\textbf{Recette.}~}
+\newcommand{\Ex}{\textbf{Exemple.}~}
+\newcommand{\VuAnnale}{\textbf{Vu en \mbox{annale}~:}~}
+\newcommand{\Attn}{\textbf{Attention.}~}
+\DeclarePairedDelimiter{\floor}{\lfloor}{\rfloor}          % partie entière inférieure
+\newcommand{\str}[1]{\textquotesingle#1\textquotesingle}   % chaîne Python dans \code : \str{same}
+\newcommand{\xt}{\tilde x}                                 % volume d'entrée avec son padding
+% Mise en page resserrée (fiche méthode dense : 4 pages)
+\setlist{itemsep=0pt,topsep=2pt,parsep=0pt}
+\tcbset{fichebox/.append style={before skip=5pt,after skip=5pt,top=2pt,bottom=2pt}}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{-1.6ex plus -.4ex}{0.7ex}{\normalfont\large\bfseries}}
+\makeatother
+\tikzset{
+  grille/.style={matrix of math nodes,inner sep=0pt,column sep=-\pgflinewidth,row sep=-\pgflinewidth,
+    nodes={draw=gray!70,minimum size=4.5mm,inner sep=0pt,anchor=center,font=\footnotesize,text height=1.5ex,text depth=.3ex}},
+  bord7/.style={row 1/.style={nodes={fill=gray!25}},row 7/.style={nodes={fill=gray!25}},
+    column 1/.style={nodes={fill=gray!25}},column 7/.style={nodes={fill=gray!25}}},
+  filtre/.style={nodes={fill=red!9,minimum width=5.3mm}},
+  large/.style={nodes={minimum width=5.3mm}},
+  fenA/.style={blue!70!black,very thick},
+  fenB/.style={orange!90!black,very thick,densely dashed},
+  fenC/.style={green!45!black,very thick,densely dotted},
+  etiq/.style={font=\footnotesize,inner sep=1pt},
+}
+% cadre de couleur autour des cases (#2) à (#3) de la matrice, style #1, retrait #4
+\newcommand{\cadre}[4]{\draw[#1] ($(#2.north west)+(#4,-#4)$) rectangle ($(#3.south east)+(-#4,#4)$);}
+
+\begin{document}
+\fiche{M3}{Fiche méthode -- Convolution à la main}{Computing a convolution by hand}
+\small
+
+\textit{Sources : rattrapage mai 2025, ex.~3 (4 points), dont la figure reprend la démonstration de convolution du cours
+CS231n de Stanford ; fiche C4 (sections 2, 3, 5, 6, 7). Slides du chapitre 4 absents du dossier : les règles sont celles
+de la fiche de cours. Renvois : « C4.3 » = fiche C4, énoncé n°3 ; « M3.2 » = méthode n°2 de cette fiche. L'exemple fil
+rouge a d'autres valeurs que l'annale et que l'exemple \renvoi{C4.10}{C4:ex-conv}.}
+
+\begin{methode}[Les réflexes]
+\begin{enumerate}
+  \item \textbf{Lire les tailles avant de calculer.} Taille du filtre $K$, \emph{padding} déjà présent ou non, pas (\emph{stride}) $S$ :
+  la formule de taille doit redonner la sortie de l'énoncé.
+  \item \textbf{Une case de sortie $=$ une fenêtre.} La case $(i,j)$ lit la fenêtre $K\times K$ dont le coin haut gauche
+  est en $(S\cdot i,\,S\cdot j)$.
+  \item \textbf{Tous les canaux, un seul biais.} On somme les produits sur chaque canal, puis on ajoute le biais du
+  filtre, une fois.
+  \item \textbf{Ni retournement, ni ReLU.} Le filtre se pose tel qu'il est écrit ; les valeurs négatives restent, sauf
+  si l'énoncé demande une activation.
+\end{enumerate}
+\end{methode}
+
+\section*{1. Boîte à outils}
+
+\textbf{Notations} (indices à partir de $0$, comme dans l'annale ; premier indice : ligne, deuxième : colonne).
+\begin{itemize}
+  \item $x[i,j,c]$ : entrée, canal $c$ ; $\xt$ : la même entourée de $P$ rangées de zéros (\emph{zero padding}), de côté
+  $\tilde N=N+2P$.
+  \item $w_f[u,v,c]$ : poids du filtre numéro $f$, de taille $K\times K\times C_{in}$ ; $b_f$ : son biais ;
+  $o[i,j,f]$ : sortie, carte du filtre $f$.
+\end{itemize}
+
+\textbf{Formule d'une case} (\renvoi{C4.3}{C4:conv}, où la case est notée $z_{i,j}$) :
+\[
+  o[i,j,f]\;=\;b_f+\sum_{c=0}^{C_{in}-1}\;\sum_{u=0}^{K-1}\sum_{v=0}^{K-1} w_f[u,v,c]\cdot\xt[\,S\cdot i+u,\;S\cdot j+v,\;c\,].
+\]
+
+\textbf{Taille de sortie} (\renvoi{C4.5}{C4:taille}) : $O=\floor{(N+2P-K)/S}+1=\floor{(\tilde N-K)/S}+1$ ; la
+sortie a la forme $O\times O\times F$ pour $F$ filtres.
+
+\textbf{Lire les tranches de l'annale} (notation NumPy : « \code{:} » signifie « tous les indices de cet axe »).
+\begin{itemize}
+  \item \code{x[:,:,0]}, \code{x[:,:,1]}, \code{x[:,:,2]} : les canaux de l'entrée, dessinés l'un sous l'autre. Chacun
+  est une grille à deux dimensions.
+  \item \code{w0[:,:,1]} : la tranche du filtre \code{W0} qui se pose sur le canal $1$ de l'entrée. Un filtre a autant
+  de tranches que l'entrée a de canaux. \code{b0[:,:,0]} : le biais de \code{W0}, un seul nombre.
+  \item \code{o[:,:,1]} : la carte produite par le filtre \code{W1} et le biais \code{b1}. Le dernier indice de \code{o}
+  est le numéro du filtre, pas un canal de l'entrée.
+\end{itemize}
+
+\section*{2. Exemple fil rouge : les données}
+
+Image $5\times5\times2$, padding $P=1$, deux filtres $3\times3\times2$ avec biais, stride $S=2$. Toutes les méthodes
+sont illustrées sur ces données ; le calcul complet est en \ref{M3:fil-rouge}.
+
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize,>=Stealth]
+  \matrix (X0) [grille] {
+    2 & 2 & 2 & 1 & 2\\
+    2 & 0 & 1 & 1 & 2\\
+    1 & 0 & 1 & 0 & 0\\
+    0 & 2 & 0 & 2 & 2\\
+    0 & 2 & 0 & 2 & 0\\};
+  \matrix (X1) [grille,right=2mm of X0] {
+    2 & 1 & 0 & 2 & 1\\
+    1 & 0 & 0 & 1 & 1\\
+    1 & 1 & 2 & 2 & 0\\
+    0 & 2 & 2 & 0 & 1\\
+    1 & 0 & 2 & 0 & 0\\};
+  \matrix (P0) [grille,bord7,right=10.5mm of X1] {
+    0 & 0 & 0 & 0 & 0 & 0 & 0\\
+    0 & 2 & 2 & 2 & 1 & 2 & 0\\
+    0 & 2 & 0 & 1 & 1 & 2 & 0\\
+    0 & 1 & 0 & 1 & 0 & 0 & 0\\
+    0 & 0 & 2 & 0 & 2 & 2 & 0\\
+    0 & 0 & 2 & 0 & 2 & 0 & 0\\
+    0 & 0 & 0 & 0 & 0 & 0 & 0\\};
+  \matrix (P1) [grille,bord7,right=2mm of P0] {
+    0 & 0 & 0 & 0 & 0 & 0 & 0\\
+    0 & 2 & 1 & 0 & 2 & 1 & 0\\
+    0 & 1 & 0 & 0 & 1 & 1 & 0\\
+    0 & 1 & 1 & 2 & 2 & 0 & 0\\
+    0 & 0 & 2 & 2 & 0 & 1 & 0\\
+    0 & 1 & 0 & 2 & 0 & 0 & 0\\
+    0 & 0 & 0 & 0 & 0 & 0 & 0\\};
+  \matrix (W00) [grille,filtre,right=4mm of P1.north east,anchor=north west] {
+    -1 & 1 & 1\\
+    0 & 0 & 0\\
+    1 & -1 & -1\\};
+  \matrix (W01) [grille,filtre,right=2.5mm of W00] {
+    1 & 0 & -1\\
+    0 & -1 & 0\\
+    1 & 0 & -1\\};
+  \node (B0) [draw=gray!70,fill=red!9,minimum height=4.5mm,minimum width=5.3mm,inner sep=0pt,right=2.5mm of W01] {$2$};
+  \matrix (W10) [grille,filtre,below=6mm of W00] {
+    0 & 1 & 0\\
+    0 & -1 & -1\\
+    1 & -1 & 1\\};
+  \matrix (W11) [grille,filtre,right=2.5mm of W10] {
+    0 & 1 & 0\\
+    1 & 0 & 0\\
+    0 & 1 & 1\\};
+  \node (B1) [draw=gray!70,fill=red!9,minimum height=4.5mm,minimum width=5.3mm,inner sep=0pt,right=2.5mm of W11] {$-1$};
+  \draw[->,thick] ($(X1.east)+(0.6mm,0)$) -- node[above,etiq]{$P=1$} ($(P0.west)+(-0.6mm,0)$);
+  \foreach \M in {P0,P1}{
+    \cadre{fenA}{\M-1-1}{\M-3-3}{0pt}
+    \cadre{fenB}{\M-3-3}{\M-5-5}{1.5pt}
+    \cadre{fenC}{\M-3-5}{\M-5-7}{0pt}
+  }
+  \node[above=1pt of X0,etiq] {\code{x[:,:,0]}};
+  \node[above=1pt of X1,etiq] {\code{x[:,:,1]}};
+  \node[above=1pt of P0,etiq] {$\xt$\code{[:,:,0]}};
+  \node[above=1pt of P1,etiq] {$\xt$\code{[:,:,1]}};
+  \node[above=1pt of W00,etiq] {\code{w0[:,:,0]}};
+  \node[above=1pt of W01,etiq] {\code{w0[:,:,1]}};
+  \node[above=1pt of B0,etiq] {\code{b0}};
+  \node[above=1pt of W10,etiq] {\code{w1[:,:,0]}};
+  \node[above=1pt of W11,etiq] {\code{w1[:,:,1]}};
+  \node[above=1pt of B1,etiq] {\code{b1}};
+  \node[below=1pt of X0.south east,xshift=1.25mm,etiq] {image $5\times5\times2$};
+  \node[below=1pt of P0.south east,xshift=1.25mm,etiq] {volume paddé $7\times7\times2$ (bordure grise)};
+\end{tikzpicture}
+
+{\footnotesize Fenêtres tracées : case $(0,0)$ en trait plein, case $(1,1)$ en tirets, case $(1,2)$ en pointillés.}
+\end{center}
+
+\section*{3. Préparer le calcul}
+
+\begin{recette}[M3:lire]{Identifier $K$, le padding et le stride}
+\Quand avant tout calcul, dès la lecture de la figure.
+\VuAnnale rattrapage, ex.~3 : « Input Volume (+pad 1) (7x7x3) », filtres « (3x3x3) », « Output Volume (3x3x2) ». Le
+volume est déjà paddé et le stride n'est pas écrit.
+
+\Etapes
+\begin{enumerate}
+  \item $K$ : côté d'une tranche du filtre. Le filtre a autant de tranches que l'entrée a de canaux ; le nombre de
+  filtres est la profondeur de la sortie.
+  \item Padding : chercher une mention « +pad » dans le titre du volume, ou une bordure de zéros déjà dessinée. Si elle
+  y est, le volume affiché est $\xt$ : on n'ajoute rien et $\tilde N$ est la taille affichée. Sinon, voir
+  \ref{M3:padding}.
+  \item Stride : le lire, ou le déduire des tailles en essayant $S=1,2,\dots$ dans $O=\floor{(\tilde N-K)/S}+1$.
+\end{enumerate}
+
+\Ex Fil rouge : $\tilde N=5+2\cdot1=7$, $K=3$, $S=2$, donc $O=\floor{(7-3)/2}+1=3$ ; deux filtres : sortie
+$3\times3\times2$. À l'envers, si seules les tailles $7$, $3$ et $3$ étaient données : $S=1$ donnerait $O=5$, $S=2$
+donne $O=3$, donc $S=2$.
+\end{recette}
+
+\begin{recette}[M3:fenetre]{Placer la fenêtre de la case $(i,j)$}
+\Quand pour chaque case à calculer.
+\VuAnnale rattrapage, ex.~3 : mêmes rangées que le fil rouge, puisque $K=3$ et $S=2$.
+
+\Etapes La case $(i,j)$ de la sortie lit, dans $\xt$ et sur \emph{tous} les canaux, les
+\[\text{lignes } S\cdot i \text{ à } S\cdot i+K-1,\qquad \text{colonnes } S\cdot j \text{ à } S\cdot j+K-1.\]
+$i$ fait descendre la fenêtre, $j$ la déplace vers la droite. Entourer la fenêtre au crayon sur chaque canal.
+
+\Ex Fil rouge ($S=2$, $K=3$) : l'indice $0$ donne les rangées $0$ à $2$, l'indice $1$ les rangées $2$ à $4$, l'indice
+$2$ les rangées $4$ à $6$. Case $(1,2)$ : lignes $2$ à $4$, colonnes $4$ à $6$. Deux fenêtres voisines ont une rangée en
+commun ($K-S=1$).
+
+\Attn Avancer de $1$ au lieu de $S$ placerait la case $(1,1)$ sur les lignes $1$ à $3$ : erreur la plus fréquente.
+\end{recette}
+
+\section*{4. Calculer}
+
+\begin{recette}[M3:tranche]{Calculer une tranche (un canal)}
+\Quand une fois la fenêtre placée, canal par canal.
+\VuAnnale rattrapage, ex.~3 : trois canaux, donc trois tranches par case.
+
+\Etapes
+\begin{enumerate}
+  \item Recopier la fenêtre $K\times K$ du canal $c$ et, à côté, la tranche $c$ du filtre.
+  \item Superposer sans retourner : chaque valeur de la fenêtre est multipliée par le poids situé à la même place
+  (\renvoi{C4.4}{C4:correlation}).
+  \item Barrer les places où la fenêtre ou le filtre vaut $0$. Additionner les produits restants, avec leur signe.
+\end{enumerate}
+
+\Ex Case $(0,1)$, filtre \code{W0}, canal $0$ : lignes $0$ à $2$, colonnes $2$ à $4$. On note $A\had B$ la superposition
+de la fenêtre $A$ et de la tranche $B$, et on écrit les produits non nuls, lus ligne par ligne :
+\[\begin{psmallmatrix}0&0&0\\2&2&1\\0&1&1\end{psmallmatrix}\had\begin{psmallmatrix}-1&1&1\\0&0&0\\1&-1&-1\end{psmallmatrix}
+\ :\quad 1\cdot(-1)+1\cdot(-1)=-2 .\]
+Première ligne de la fenêtre : padding. Deuxième ligne du filtre : nulle. Il reste deux produits sur neuf.
+
+\Attn Une erreur de signe sur un seul produit change le résultat de $2$. Écrire les parenthèses : $1\cdot(-1)$.
+\end{recette}
+
+\begin{recette}[M3:case]{Sommer les canaux et ajouter le biais du bon filtre}
+\Quand après avoir calculé toutes les tranches d'une case.
+\VuAnnale rattrapage, ex.~3 : des cases à compléter dans les deux cartes, donc avec les deux filtres.
+
+\Etapes
+\begin{enumerate}
+  \item Additionner les résultats de tous les canaux ($C_{in}$ nombres).
+  \item Ajouter le biais du filtre utilisé, une seule fois : \code{o[:,:,0]} se calcule avec \code{W0} et \code{b0},
+  \code{o[:,:,1]} avec \code{W1} et \code{b1}.
+  \item Écrire le résultat tel quel, même négatif.
+\end{enumerate}
+
+\Ex Suite de la case $(0,1)$ de \code{o[:,:,0]}. Canal $1$ :
+$\begin{psmallmatrix}0&0&0\\1&0&2\\0&0&1\end{psmallmatrix}\had\begin{psmallmatrix}1&0&-1\\0&-1&0\\1&0&-1\end{psmallmatrix}$
+donne $1\cdot(-1)=-1$. Canal $0$, canal $1$, puis biais $b_0$ : $o[0,1,0]=-2+(-1)+2=-1$.
+\end{recette}
+
+\begin{recette}[M3:carte]{Calculer toute une carte}
+\Quand l'énoncé demande une carte entière, ou plusieurs cases d'une même carte.
+
+\Etapes
+\begin{enumerate}
+  \item La carte a $O\times O$ cases. La parcourir ligne par ligne : à $i$ fixé, $j=0,\dots,O-1$ (la fenêtre glisse de
+  $S$ colonnes), puis $i+1$ (elle descend de $S$ lignes et repart de la gauche).
+  \item Pour chaque case : \ref{M3:fenetre}, \ref{M3:tranche}, \ref{M3:case}. Les fenêtres du bord contiennent le
+  padding : elles ont peu de produits non nuls.
+  \item Pour la carte suivante, mêmes fenêtres, mais avec l'autre filtre et son biais.
+\end{enumerate}
+
+\Ex Fil rouge : $9$ cases par carte. Ligne $i=0$ : fenêtres sur les lignes $0$ à $2$, colonnes $0$--$2$, puis $2$--$4$,
+puis $4$--$6$. Chaque case compte $K\cdot K\cdot C_{in}=18$ produits avant d'écarter les zéros ($27$ dans l'annale).
+Les deux cartes sont en \ref{M3:fil-rouge}.
+\end{recette}
+
+\begin{recette}[M3:controle]{Se contrôler sur une case déjà donnée}
+\Quand l'énoncé fournit une partie de la sortie.
+\VuAnnale rattrapage, ex.~3 : la sortie compte $18$ cases, dont $4$ à compléter. Les $14$ autres servent de contrôle.
+
+\Etapes
+\begin{enumerate}
+  \item Avant de remplir les cases vides, recalculer une case \emph{donnée} de la même carte.
+  \item Si l'on retrouve la valeur : stride, padding, biais et sens du filtre sont validés.
+  \item Sinon, corriger la lecture (\ref{M3:lire}) avant d'aller plus loin : l'erreur se répéterait sur toutes les cases.
+\end{enumerate}
+
+\Ex Fil rouge, en supposant $o[1,1,0]=3$ donné (calcul en \ref{M3:fil-rouge}). On trouverait $5$ en avançant de $1$
+(fenêtre sur les lignes et colonnes $1$ à $3$), $0$ avec le biais \code{b1}, $1$ sans biais, $-1$ en retournant le
+filtre. Pour $o[1,2,1]=5$, échanger ligne et colonne donnerait $o[2,1,1]=-1$.
+\end{recette}
+
+\section*{5. Variantes}
+
+\begin{recette}[M3:padding]{Ajouter soi-même le padding}
+\Quand l'énoncé donne l'image nue et un padding $P$ (ou \code{padding=\str{same}}). Pas dans le rattrapage, où le
+volume est déjà paddé.
+
+\Etapes
+\begin{enumerate}
+  \item Redessiner chaque canal avec $P$ rangées de zéros en haut, en bas, à gauche et à droite : $N\to N+2P$.
+  La valeur $x[r,s,c]$ se retrouve en $\xt[r+P,\,s+P,\,c]$.
+  \item Continuer avec $\tilde N=N+2P$ (\ref{M3:lire}). Pour \code{\str{same}} avec $S=1$ et $K$ impair : $P=(K-1)/2$
+  (\renvoi{C4.6}{C4:padding}).
+\end{enumerate}
+
+\Ex Fil rouge : les grilles $5\times5$ deviennent les grilles $7\times7$ de la figure ; $x[0,0,0]=2$ se lit en
+$\xt[1,1,0]$. Avec $K=5$ et \code{\str{same}}, $P=2$ : une grille $5\times5$ deviendrait $9\times9$.
+
+\Attn Ne jamais padder deux fois. Sur le fil rouge, re-padder le volume $7\times7$ donnerait une sortie $4\times4$
+au lieu de $3\times3$ : une taille de sortie qui ne colle pas à l'énoncé signale l'erreur.
+\end{recette}
+
+\begin{recette}[M3:relu-pool]{ReLU puis max pooling à la main}
+\Quand l'énoncé demande l'activation de la carte, ou la sortie d'une couche de pooling. Non demandé dans le
+rattrapage, ex.~3, dont la sortie garde ses valeurs négatives. Pooling seul : \renvoi{C4.14}{C4:ex-pool}.
+
+\Etapes
+\begin{enumerate}
+  \item ReLU : remplacer chaque valeur négative par $0$, case par case. La forme ne change pas
+  (\renvoi{C4.11}{C4:relu}).
+  \item Max pooling $p\times p$, pas $S_p$ (égal à $p$ par défaut) : sur \emph{chaque carte séparément}, faire glisser
+  une fenêtre $p\times p$ et garder son maximum. Taille : $\floor{(N-p)/S_p}+1$ (\renvoi{C4.13}{C4:pool-taille}).
+  Ni poids ni biais ; la profondeur est conservée.
+\end{enumerate}
+
+\Ex Coin haut gauche de \code{o[:,:,0]} du fil rouge :
+$\relu\begin{psmallmatrix}-2&-1\\-1&3\end{psmallmatrix}=\begin{psmallmatrix}0&0\\0&3\end{psmallmatrix}$, de maximum $3$.
+Suite en \ref{M3:fil-rouge}.
+\end{recette}
+
+\section*{6. Exemple fil rouge : calcul complet}
+
+\begin{exemple}[image $5\times5\times2$, $P=1$, deux filtres $3\times3\times2$, $S=2$]\label{M3:fil-rouge}
+Données de la section 2, sortie $3\times3\times2$ (\ref{M3:lire}). Pour chaque canal : fenêtre $\had$ tranche,
+produits non nuls.
+
+\textbf{Un coin : case $(0,0)$ de \code{o[:,:,0]}} (\code{W0}, $b_0=2$ ; lignes $0$ à $2$, colonnes $0$ à $2$ ; trait
+plein).
+\[\underbrace{\begin{psmallmatrix}0&0&0\\0&2&2\\0&2&0\end{psmallmatrix}\had\begin{psmallmatrix}-1&1&1\\0&0&0\\1&-1&-1\end{psmallmatrix}}_{\text{canal 0}}
+\ :\ 2\cdot(-1)=-2
+\qquad\underbrace{\begin{psmallmatrix}0&0&0\\0&2&1\\0&1&0\end{psmallmatrix}\had\begin{psmallmatrix}1&0&-1\\0&-1&0\\1&0&-1\end{psmallmatrix}}_{\text{canal 1}}
+\ :\ 2\cdot(-1)=-2\]
+Somme des canaux et biais : $o[0,0,0]=-2+(-2)+2=-2$. Le padding occupe cinq places sur neuf de la fenêtre.
+
+\textbf{Le centre : case $(1,1)$ de \code{o[:,:,0]}} (\code{W0}, $b_0=2$ ; lignes $2$ à $4$, colonnes $2$ à $4$ ;
+tirets).
+\[\underbrace{\begin{psmallmatrix}0&1&1\\0&1&0\\2&0&2\end{psmallmatrix}\had\begin{psmallmatrix}-1&1&1\\0&0&0\\1&-1&-1\end{psmallmatrix}}_{\text{canal 0}}
+\ :\ 1\cdot1+1\cdot1+2\cdot1+2\cdot(-1)=2
+\qquad\underbrace{\begin{psmallmatrix}0&0&1\\1&2&2\\2&2&0\end{psmallmatrix}\had\begin{psmallmatrix}1&0&-1\\0&-1&0\\1&0&-1\end{psmallmatrix}}_{\text{canal 1}}
+\ :\ 1\cdot(-1)+2\cdot(-1)+2\cdot1=-1\]
+Somme des canaux et biais : $o[1,1,0]=2+(-1)+2=3$.
+
+\textbf{Second filtre : case $(1,2)$ de \code{o[:,:,1]}} (\code{W1}, $b_1=-1$ ; lignes $2$ à $4$, colonnes $4$ à $6$ ;
+pointillés).
+\[\underbrace{\begin{psmallmatrix}1&2&0\\0&0&0\\2&2&0\end{psmallmatrix}\had\begin{psmallmatrix}0&1&0\\0&-1&-1\\1&-1&1\end{psmallmatrix}}_{\text{canal 0}}
+\ :\ 2\cdot1+2\cdot1+2\cdot(-1)=2
+\qquad\underbrace{\begin{psmallmatrix}1&1&0\\2&0&0\\0&1&0\end{psmallmatrix}\had\begin{psmallmatrix}0&1&0\\1&0&0\\0&1&1\end{psmallmatrix}}_{\text{canal 1}}
+\ :\ 1\cdot1+2\cdot1+1\cdot1=4\]
+Somme des canaux et biais : $o[1,2,1]=2+4+(-1)=5$. La dernière colonne de chaque fenêtre est du padding.
+
+\textbf{Les deux cartes, puis ReLU et max pooling.} Les six autres cases de chaque carte se calculent de la même façon
+(\ref{M3:carte}). Les cadres repèrent les trois cases détaillées.
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize,>=Stealth]
+  \matrix (O0) [grille,large] {
+    -2 & -1 & 1\\
+    -1 & 3 & 4\\
+    1 & 2 & 2\\};
+  \matrix (O1) [grille,large,right=3mm of O0] {
+    -6 & -2 & -1\\
+    5 & 6 & 5\\
+    -3 & -1 & 2\\};
+  \matrix (A0) [grille,right=15mm of O1] {
+    0 & 0 & 1\\
+    0 & 3 & 4\\
+    1 & 2 & 2\\};
+  \matrix (A1) [grille,right=3mm of A0] {
+    0 & 0 & 0\\
+    5 & 6 & 5\\
+    0 & 0 & 2\\};
+  \matrix (M0) [grille,right=24mm of A1] {
+    3 & 4\\
+    3 & 4\\};
+  \matrix (M1) [grille,right=3mm of M0] {
+    6 & 6\\
+    6 & 6\\};
+  \cadre{fenA}{O0-1-1}{O0-1-1}{0pt}
+  \cadre{fenB}{O0-2-2}{O0-2-2}{0pt}
+  \cadre{fenC}{O1-2-3}{O1-2-3}{0pt}
+  \draw[->,thick] (O1.east) -- node[above,etiq]{ReLU} (A0.west);
+  \draw[->,thick] (A1.east) -- node[above,etiq]{max $2\times2$} node[below,etiq]{pas $1$} (M0.west);
+  \node[above=1pt of O0,etiq] {\code{o[:,:,0]}};
+  \node[above=1pt of O1,etiq] {\code{o[:,:,1]}};
+  \node[above=1pt of A0,etiq] {carte 0};
+  \node[above=1pt of A1,etiq] {carte 1};
+  \node[above=1pt of M0,etiq] {carte 0};
+  \node[above=1pt of M1,etiq] {carte 1};
+\end{tikzpicture}
+\end{center}
+\begin{itemize}
+  \item ReLU (\ref{M3:relu-pool}) : les valeurs négatives passent à $0$, les autres ne bougent pas.
+  \item Max pooling $2\times2$ de pas $1$ : taille $\floor{(3-2)/1}+1=2$. Carte 0 : $\max(0,0,0,3)=3$,
+  $\max(0,1,3,4)=4$, $\max(0,3,1,2)=3$, $\max(3,4,2,2)=4$. Carte 1 : le $6$ central est dans les quatre fenêtres.
+  \item Avec le pas par défaut de Keras ($S_p=p=2$), une carte $3\times3$ se prête mal au pooling : taille
+  $\floor{(3-2)/2}+1=1$. Seule la fenêtre du coin haut gauche est lue, la dernière ligne et la dernière colonne sont
+  ignorées : on obtiendrait $3$ pour la carte 0 et $6$ pour la carte 1.
+\end{itemize}
+\end{exemple}
+
+\section*{Synthèse : type de question $\to$ méthode}
+
+{\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{6.2cm}Xl@{}}
+\toprule
+Question & Méthode & Annale\\\midrule
+Compléter des cases de la sortie & Tailles, fenêtre, tranches, somme et biais
+(\ref{M3:lire} à \ref{M3:case}) & R3\\
+Le stride n'est pas donné & Le déduire de $O=\floor{(\tilde N-K)/S}+1$ (\ref{M3:lire}) & R3\\
+Volume « +pad 1 » & Déjà paddé : ne rien ajouter (\ref{M3:lire}) & R3\\
+Où poser le filtre pour la case $(i,j)$ ? & Coin haut gauche de la fenêtre en $(S\cdot i,\,S\cdot j)$
+(\ref{M3:fenetre}) & R3\\
+Case de la seconde carte \code{o[:,:,1]} & Filtre \code{W1} et biais \code{b1} (\ref{M3:case}) & R3\\
+Des cases de la sortie sont déjà remplies & En recalculer une pour valider sa méthode (\ref{M3:controle}) & R3\\
+Calculer une carte entière & Parcours ligne par ligne (\ref{M3:carte}) & --\\
+Image nue, padding à appliquer & Border de zéros, puis $\tilde N=N+2P$ (\ref{M3:padding}) & --\\
+Activation, pooling de la carte obtenue & ReLU case par case, maximum par fenêtre (\ref{M3:relu-pool}) & --\\
+\bottomrule
+\end{tabularx}}
+
+{\footnotesize R3 : rattrapage mai 2025, ex.~3.}
+
+\begin{piege}
+\begin{itemize}
+  \item \textbf{Re-padder une entrée déjà paddée} : « (+pad 1) » ou une bordure de zéros dit que le padding est fait.
+  \item \textbf{Avancer de $1$ au lieu du stride} : avec $S=2$, les fenêtres commencent aux rangées $0$, $2$, $4$.
+  \item \textbf{Oublier un canal} : la somme porte sur toutes les tranches du filtre, soit $K\cdot K\cdot C_{in}$
+  produits par case.
+  \item \textbf{Prendre le biais de l'autre filtre}, l'oublier, ou l'ajouter une fois par canal.
+  \item \textbf{Retourner le filtre} : on superpose sans symétrie ni rotation (\renvoi{C4.4}{C4:correlation}).
+  \item \textbf{Erreurs de signe} : écrire $2\cdot(-1)$ avec ses parenthèses, et additionner les négatifs à part.
+  \item \textbf{Confondre ligne et colonne} : dans $o[i,j,f]$, $i$ est la ligne, $j$ la colonne, $f$ le filtre.
+  \item Appliquer une ReLU que l'énoncé ne demande pas : une sortie de convolution peut être négative.
+\end{itemize}
+\end{piege}
+
+\end{document}

@@ -1,0 +1,116 @@
+% ==============================================================
+%  Préambule commun aux fiches -- Neural Networks and Deep Learning (ESILV A4)
+%  Usage, dans chaque fiche :
+%     \documentclass[11pt,a4paper]{article}
+%     \input{../preambule.tex}
+%     \fiche{C2}{Rétropropagation}{Backpropagation}
+% ==============================================================
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=1.9cm,top=1.7cm,bottom=1.9cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage[inline]{enumitem}
+\usepackage{booktabs,array,tabularx}
+\usepackage{xcolor}
+\usepackage[most]{tcolorbox}
+\usepackage{fancyhdr}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,matrix,babel}
+\usepackage{listings}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black}
+
+\setlist{itemsep=1pt,topsep=3pt,parsep=0pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+\emergencystretch=3em
+
+% ---------- Identification de la fiche -------------------------
+\newcommand{\ficheid}{}
+\newcommand{\fichetitre}{}
+\newcommand{\fiche}[3]{%
+  \renewcommand{\ficheid}{#1}\renewcommand{\fichetitre}{#2}%
+  \pagestyle{fancy}\fancyhf{}%
+  \fancyhead[L]{\small\textsf{Neural Networks and Deep Learning -- Fiche #1}}%
+  \fancyhead[R]{\small\textsf{#2}}%
+  \fancyfoot[C]{\small\thepage}%
+  \begin{center}
+    {\LARGE\bfseries Fiche #1 -- #2}\par\smallskip
+    {\large\itshape (#3)}\par\smallskip
+    {\small ESILV, A4 DIA -- semestre 1}
+  \end{center}\vspace{-2pt}\hrule\vspace{6pt}}
+
+% ---------- Environnements numérotés (un seul compteur) --------
+\theoremstyle{definition}
+\newtheorem{definition}{Définition}
+\renewcommand{\thedefinition}{\ficheid.\arabic{definition}}
+\newtheorem{theoreme}[definition]{Théorème}
+\newtheorem{proposition}[definition]{Proposition}
+\newtheorem{lemme}[definition]{Lemme}
+\newtheorem{corollaire}[definition]{Corollaire}
+\newtheorem{exemple}[definition]{Exemple}
+\theoremstyle{remark}
+\newtheorem{remarque}[definition]{Remarque}
+
+% Résultat hors cours (standard, signalé comme tel)
+\theoremstyle{definition}
+\newtheorem{horscours}[definition]{Hors cours}
+
+% Idée de preuve
+\newenvironment{idee}{\par\small\textit{Idée de preuve.}~}{\par}
+
+% ---------- Encadrés -----------------------------------------
+\tcbset{fichebox/.style={enhanced,breakable,boxrule=0.6pt,arc=2pt,
+  left=5pt,right=5pt,top=3pt,bottom=3pt,fonttitle=\bfseries}}
+\newtcolorbox{piege}[1][]{fichebox,colback=red!4,colframe=red!60!black,
+  title={Pièges classiques},#1}
+\newtcolorbox{liens}[1][]{fichebox,colback=blue!3,colframe=blue!50!black,
+  title={Liens entre notions},#1}
+\newtcolorbox{methode}[1][Méthode]{fichebox,colback=green!4,colframe=green!40!black,title={#1}}
+\newtcolorbox{alerte}[1][]{fichebox,colback=orange!6,colframe=orange!70!black,
+  title={Attention à l'énoncé},#1}
+
+% Exercice de TP ou d'annale (fiches de rappels et corrigés)
+\newcounter{exo}
+\newenvironment{exo}[1][]{\refstepcounter{exo}\par\medskip
+  \noindent{\large\bfseries Exercice~\theexo}\ifx\relax#1\relax\else~{\large\bfseries -- #1}\fi\par\nopagebreak\smallskip}{\par}
+% Renvoi vers un énoncé d'une AUTRE fiche : \renvoi{C2.6}{C2:recurrence} affiche « C2.6 ».
+% Le 2e argument est le \label de l'énoncé visé : il ne s'affiche pas, il sert à vérifier le numéro (voir CLAUDE.md).
+\newcommand{\renvoi}[2]{#1}
+\newcommand{\outils}{\textbf{Outils du cours.}~}
+\newcommand{\meth}{\textbf{Méthode / astuce.}~}
+\newcommand{\indic}{\textbf{Indication.}~}
+\newcommand{\rep}{\textbf{Réponse.}~}
+
+% ---------- Code Keras / Python --------------------------------
+\lstset{language=Python,basicstyle=\ttfamily\small,columns=fullflexible,keepspaces=true,
+  showstringspaces=false,breaklines=true,frame=single,framerule=0.4pt,rulecolor=\color{gray!60},
+  backgroundcolor=\color{gray!5},xleftmargin=4pt,xrightmargin=4pt,aboveskip=5pt,belowskip=3pt,
+  literate={é}{{\'e}}1 {è}{{\`e}}1 {à}{{\`a}}1 {ê}{{\^e}}1 {ç}{{\c c}}1 {ù}{{\`u}}1 {î}{{\^i}}1 {ô}{{\^o}}1}
+\newcommand{\code}[1]{\texttt{#1}}
+
+% ---------- Notations du cours (slides CH3) --------------------
+%  theta : tous les paramètres ; h_theta(x) : sortie du réseau ; W^(l), b^(l) : poids et biais de la couche l ;
+%  z^(l) : pré-activation ; a^(l) : activation ; sigma : fonction d'activation ; delta^(l) = dL/dz^(l) ;
+%  eta : learning rate ; lambda : coefficient de régularisation ; l(.,.) : perte d'un exemple ; L : perte moyenne.
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\N}{\mathbb{N}}
+\newcommand{\E}{\mathbb{E}}
+\DeclareMathOperator{\Var}{\mathbb{V}}
+\newcommand{\Lc}{\mathcal{L}}                 % perte (loss) moyenne
+\newcommand{\Dc}{\mathcal{D}}                 % jeu de données
+\newcommand{\Bc}{\mathcal{B}}                 % mini-batch
+\newcommand{\1}{\mathbf{1}}                   % indicatrice
+\newcommand{\T}{^{\top}}                      % transposée
+\newcommand{\lay}[1]{^{(#1)}}                 % indice de couche : W\lay{\ell}
+\newcommand{\had}{\odot}                      % produit terme à terme (Hadamard)
+\newcommand{\yhat}{\hat{y}}
+\newcommand{\dd}{\,\mathrm{d}}
+\newcommand{\dpart}[2]{\frac{\partial #1}{\partial #2}}
+\DeclareMathOperator{\relu}{ReLU}
+\DeclareMathOperator{\softmax}{softmax}
+\DeclareMathOperator{\sign}{sign}
+\DeclareMathOperator*{\argmin}{arg\,min}
+\DeclareMathOperator*{\argmax}{arg\,max}

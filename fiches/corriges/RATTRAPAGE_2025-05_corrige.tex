@@ -1,0 +1,254 @@
+\documentclass[11pt,a4paper]{article}
+\input{../preambule.tex}
+% Encadré local pour les résultats : cadre noir sobre, comme sur une copie
+\newtcolorbox{resultat}{enhanced,breakable,sharp corners,boxrule=0.5pt,colback=white,colframe=black,left=4pt,right=4pt,top=2pt,bottom=2pt}
+% \question{numéro}{rappel bref de la question}
+\newcommand{\question}[2]{\par\medskip\noindent\textbf{\ifx\relax#1\relax Question.\else Question~#1.\fi}~\textit{#2}\par\smallskip}
+% Schémas de réseaux
+\tikzset{neur/.style={circle,draw,minimum size=1.25cm,inner sep=1pt,font=\small,align=center},
+  entree/.style={rectangle,draw,thick,minimum size=0.9cm,font=\small},
+  fl/.style={-{Stealth[length=2mm]},semithick},
+  pd/.style={font=\scriptsize,inner sep=1.5pt,fill=white},
+  dl/.style={font=\scriptsize,text=red!60!black}}
+\begin{document}
+\fiche{RAT25}{Corrigé -- Rattrapage de mai 2025}{Deep learning, RAT 05/2025, 1 h}
+
+\textit{Énoncé : \code{exercices/RATTRAPAGE\_2025-05\_DL.pdf} (1 h, calculatrice recommandée). À lire après avoir cherché.
+Les renvois de la forme « C2.6 » désignent l'énoncé n°6 de la fiche de cours C2 ; « M2.3 » la méthode n°3 de la fiche M2.
+Notation des fiches : $z$ pré-activation, $a$ activation, $\delta=\partial L/\partial z$.}
+
+% =====================================================================
+\begin{exo}[Propagation avant et rétropropagation (8,5 points)]
+
+\begin{alerte}
+\begin{itemize}
+  \item \textbf{Lecture des poids.} Chaque poids est écrit près du neurone d'où part sa flèche. Depuis l'entrée du haut ($x_1=2$) :
+  $0{,}5$ vers le neurone du haut et $-1$ vers celui du bas. Depuis l'entrée du bas ($x_2=-1$) : $1{,}5$ vers le neurone du haut et
+  $-2$ vers celui du bas. De même entre les deux couches cachées ($1$ et $-1$ depuis le neurone du haut, $3$ et $-4$ depuis celui
+  du bas), puis $1$ et $-3$ vers la sortie.
+  % À VÉRIFIER : attribution des poids diagonaux (-1 et 1,5 ; -1 et 3), lue d'après la position des étiquettes sur le schéma.
+  \item \textbf{Perte.} L'énoncé ne donne pas la fonction de perte. On prend l'erreur quadratique de l'examen 2025--2026,
+  $L=\frac12(\yhat-y)^2$, et on l'écrit sur la copie.
+  \item Il n'y a pas de biais (« no intercept ») et toutes les activations sont des sigmoid, sortie comprise.
+\end{itemize}
+\end{alerte}
+
+\textbf{Notations.} Entrées $x_1=2$, $x_2=-1$ ; première couche cachée $a_1,a_2$ (haut, bas) ; deuxième couche cachée $b_1,b_2$ ;
+sortie $\yhat$ ; cible $y=1$. Pour chaque neurone, $z$ désigne la somme pondérée de ses entrées et $a=\sigma(z)$ avec
+$\sigma(z)=\dfrac1{1+e^{-z}}$.
+
+\question{1}{Propager l'entrée vers l'avant et remplir chaque cellule avec l'activation du neurone.}
+
+L'expression utilisée pour chaque neurone est (\renvoi{C2.3}{C2:forward})
+\[z=\sum_i w_i\,a_i^{\text{(couche précédente)}},\qquad a=\sigma(z)=\frac1{1+e^{-z}}.\]
+
+\emph{Première couche cachée.}
+\begin{align*}
+z_{a_1}&=0{,}5\times2+1{,}5\times(-1)=-0{,}5, & a_1&=\sigma(-0{,}5)=0{,}3775,\\
+z_{a_2}&=(-1)\times2+(-2)\times(-1)=0, & a_2&=\sigma(0)=0{,}5.
+\end{align*}
+
+\emph{Deuxième couche cachée.}
+\begin{align*}
+z_{b_1}&=1\times0{,}3775+3\times0{,}5=1{,}8775, & b_1&=\sigma(1{,}8775)=0{,}8673,\\
+z_{b_2}&=(-1)\times0{,}3775+(-4)\times0{,}5=-2{,}3775, & b_2&=\sigma(-2{,}3775)=0{,}0849.
+\end{align*}
+
+\emph{Sortie.}
+\[z_{o}=1\times0{,}8673+(-3)\times0{,}0849=0{,}6126,\qquad\yhat=\sigma(0{,}6126)=0{,}6485.\]
+
+La perte vaut $L=\frac12(\yhat-y)^2=\frac12(0{,}6485-1)^2=0{,}0618$.
+
+\begin{resultat}
+$a_1=0{,}3775$, $a_2=0{,}5$ ; \quad $b_1=0{,}8673$, $b_2=0{,}0849$ ; \quad $\yhat=0{,}6485$ \quad($L=0{,}0618$).
+\end{resultat}
+
+\question{2}{Calculer le delta du dernier neurone et le rétropropager à tous les neurones.}
+
+On note $\delta=\partial L/\partial z$ le delta d'un neurone (\renvoi{C2.5}{C2:delta}). Pour une sigmoid, $\sigma'(z)=a(1-a)$ (\renvoi{C2.8}{C2:derivees}) :
+la dérivée se calcule avec l'activation déjà obtenue.
+
+\emph{Neurone de sortie.} Par la règle de la chaîne (\renvoi{C2.9}{C2:sortie}),
+\begin{align*}
+\delta_o&=\dpart{L}{\yhat}\cdot\dpart{\yhat}{z_o}=(\yhat-y)\,\yhat\,(1-\yhat)\\
+&=(0{,}6485-1)\times0{,}6485\times(1-0{,}6485)\\
+&=(-0{,}3515)\times0{,}2279=-0{,}0801.
+\end{align*}
+
+\emph{Deuxième couche cachée.} Chaque neurone n'alimente que la sortie. Son delta est le delta de la sortie, multiplié par le
+poids de la flèche qui les relie, puis par la dérivée de sa propre activation (\renvoi{C2.7}{C2:scalaire}) :
+\begin{align*}
+\delta_{b_1}&=\delta_o\times1\times b_1(1-b_1)=(-0{,}0801)\times1\times0{,}1151=-0{,}00922,\\
+\delta_{b_2}&=\delta_o\times(-3)\times b_2(1-b_2)=(-0{,}0801)\times(-3)\times0{,}0777=0{,}01867.
+\end{align*}
+
+\emph{Première couche cachée.} Chaque neurone alimente $b_1$ et $b_2$ : on somme les deux contributions, chacune pondérée par
+le poids de la flèche \emph{sortante}, puis on multiplie par $a(1-a)$ :
+\begin{align*}
+\delta_{a_1}&=\bigl(\delta_{b_1}\times1+\delta_{b_2}\times(-1)\bigr)\,a_1(1-a_1)\\
+&=(-0{,}00922-0{,}01867)\times0{,}2350=-0{,}00655,\\[2pt]
+\delta_{a_2}&=\bigl(\delta_{b_1}\times3+\delta_{b_2}\times(-4)\bigr)\,a_2(1-a_2)\\
+&=(-0{,}02765-0{,}07469)\times0{,}25=-0{,}02559.
+\end{align*}
+
+\begin{resultat}
+$\delta_o=-0{,}0801$ ; \quad $\delta_{b_1}=-0{,}00922$, $\delta_{b_2}=0{,}01867$ ; \quad
+$\delta_{a_1}=-0{,}00655$, $\delta_{a_2}=-0{,}02559$.
+\end{resultat}
+
+\begin{center}
+\begin{tikzpicture}[x=3.1cm,y=1.9cm]
+  \node[entree] (x1) at (0,1) {$2$};
+  \node[entree] (x2) at (0,0) {$-1$};
+  \node[neur] (a1) at (1,1) {$0{,}3775$};
+  \node[neur] (a2) at (1,0) {$0{,}5$};
+  \node[neur] (b1) at (2,1) {$0{,}8673$};
+  \node[neur] (b2) at (2,0) {$0{,}0849$};
+  \node[neur] (o)  at (3,0.5) {$0{,}6485$};
+  \draw[fl] (x1)--node[pd,pos=0.5,above]{$0{,}5$}(a1);
+  \draw[fl] (x1)--node[pd,pos=0.22]{$-1$}(a2);
+  \draw[fl] (x2)--node[pd,pos=0.22]{$1{,}5$}(a1);
+  \draw[fl] (x2)--node[pd,pos=0.5,below]{$-2$}(a2);
+  \draw[fl] (a1)--node[pd,pos=0.5,above]{$1$}(b1);
+  \draw[fl] (a1)--node[pd,pos=0.22]{$-1$}(b2);
+  \draw[fl] (a2)--node[pd,pos=0.22]{$3$}(b1);
+  \draw[fl] (a2)--node[pd,pos=0.5,below]{$-4$}(b2);
+  \draw[fl] (b1)--node[pd,pos=0.5,above]{$1$}(o);
+  \draw[fl] (b2)--node[pd,pos=0.5,below]{$-3$}(o);
+  \node[dl,above=1pt of a1] {$\delta=-0{,}00655$};
+  \node[dl,below=1pt of a2] {$\delta=-0{,}02559$};
+  \node[dl,above=1pt of b1] {$\delta=-0{,}00922$};
+  \node[dl,below=1pt of b2] {$\delta=0{,}01867$};
+  \node[dl,above=1pt of o]  {$\delta=-0{,}0801$};
+\end{tikzpicture}
+
+{\small Réseau complété : activations dans les cellules, deltas en rouge (l'énoncé les demande au-dessus des cellules ; ceux de la rangée du bas sont placés dessous pour rester lisibles).}
+\end{center}
+
+\emph{Remarque sur l'énoncé.} Si le cours attendait une perte \emph{binary cross-entropy} avec la sortie sigmoid, le delta de
+sortie serait $\delta_o=\yhat-y=-0{,}3515$ (\renvoi{C2.9}{C2:sortie}) et la même propagation donnerait $\delta_{b_1}=-0{,}0404$,
+$\delta_{b_2}=0{,}0819$, $\delta_{a_1}=-0{,}0288$, $\delta_{a_2}=-0{,}1123$. La propagation avant est inchangée.
+\end{exo}
+
+% =====================================================================
+\begin{exo}[Formes de sortie et paramètres d'un CNN Keras (7,5 points)]
+
+\begin{lstlisting}
+model = keras.Sequential([
+    keras.layers.Conv2D(8, kernel_size=3, activation='relu', padding='same', input_shape=(32, 32, 3)),
+    keras.layers.MaxPooling2D(pool_size=(2,2), strides=2),
+    keras.layers.Conv2D(16, kernel_size=3, padding='same', activation='relu'),
+    keras.layers.MaxPooling2D(pool_size=(2,2), strides=2),
+    keras.layers.Flatten(),
+    keras.layers.Dense(56, activation='relu'),
+    keras.layers.Dense(10, activation='softmax')
+])
+\end{lstlisting}
+
+\question{}{Compléter les formes de sortie et les nombres de paramètres (15 entiers), tous les neurones ayant un biais.}
+
+On applique trois règles.
+\begin{itemize}
+  \item \code{Conv2D} avec $F$ filtres $K\times K$ sur $C_{\text{in}}$ canaux : $(K\cdot K\cdot C_{\text{in}}+1)\,F$ paramètres (\renvoi{C4.8}{C4:params}).
+  Avec \code{padding='same'} et un stride de 1, la hauteur et la largeur sont conservées (\renvoi{C4.6}{C4:padding}) ; la profondeur devient $F$.
+  \item \code{MaxPooling2D(2, strides=2)} : aucun paramètre, hauteur et largeur divisées par 2, profondeur inchangée (\renvoi{C4.13}{C4:pool-taille}).
+  \item \code{Flatten} : aucun paramètre, sortie de taille $H\cdot W\cdot C$. \code{Dense} : $n_{\text{in}}\,n_{\text{out}}+n_{\text{out}}$
+  paramètres (\renvoi{C1.21}{C1:params}).
+\end{itemize}
+
+\emph{Couche par couche.}
+\begin{itemize}
+  \item \code{conv2d\_10} : sortie $(32,32,8)$ ; paramètres $(3\cdot3\cdot3+1)\times8=28\times8=224$ (valeur donnée : elle confirme la formule).
+  \item \code{max\_pooling2d\_10} : sortie $(16,16,8)$ ; 0 paramètre.
+  \item \code{conv2d\_11} : sortie $(16,16,16)$ ; paramètres $(3\cdot3\cdot8+1)\times16=73\times16=1168$. Le nombre de canaux d'entrée
+  est $8$, la profondeur de la couche précédente, et non $3$.
+  \item \code{max\_pooling2d\_11} : sortie $(8,8,16)$ ; 0 paramètre.
+  \item \code{flatten\_5} : sortie $(8\times8\times16)=(1024)$ ; 0 paramètre.
+  \item \code{dense\_10} : sortie $(56)$ ; paramètres $1024\times56+56=57\,400$.
+  \item \code{dense\_11} : sortie $(10)$ ; paramètres $56\times10+10=570$.
+\end{itemize}
+
+\emph{Vérification avec le total donné.} $224+0+1168+0+0+57\,400+570=59\,362$ : c'est bien le total de l'énoncé.
+
+\begin{resultat}
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Couche & Output Shape & Param \#\\\midrule
+\code{conv2d\_10 (Conv2D)} & \code{(None, 32, 32, 8)} & 224\\
+\code{max\_pooling2d\_10} & \code{(None, \textbf{16}, \textbf{16}, \textbf{8})} & 0\\
+\code{conv2d\_11 (Conv2D)} & \code{(None, \textbf{16}, \textbf{16}, \textbf{16})} & \textbf{1168}\\
+\code{max\_pooling2d\_11} & \code{(None, \textbf{8}, \textbf{8}, \textbf{16})} & 0\\
+\code{flatten\_5 (Flatten)} & \code{(None, \textbf{1024})} & 0\\
+\code{dense\_10 (Dense)} & \code{(None, \textbf{56})} & \textbf{57\,400}\\
+\code{dense\_11 (Dense)} & \code{(None, \textbf{10})} & \textbf{570}\\\midrule
+Total & & 59\,362\\\bottomrule
+\end{tabular}
+\end{center}
+Les 15 entiers demandés sont en gras. \code{None} est la taille du batch, non fixée.
+\end{resultat}
+\end{exo}
+
+% =====================================================================
+\begin{exo}[Convolution à compléter (4 points)]
+
+\begin{alerte}
+Le volume d'entrée affiché ($7\times7\times3$) est \textbf{déjà paddé} : la bordure de zéros est le padding de $1$ d'une image
+$5\times5\times3$. Il ne faut pas en rajouter. Le stride n'est pas écrit : il se déduit des tailles. Avec $N=7$, $K=3$ et une
+sortie de largeur $3$, la formule $\lfloor(N-K)/S\rfloor+1=3$ donne $S=2$ (\renvoi{C4.5}{C4:taille}). La fenêtre de la case $(i,j)$ couvre donc
+les lignes $2i$ à $2i+2$ et les colonnes $2j$ à $2j+2$ (indices à partir de 0).
+\end{alerte}
+
+\question{}{Calculer les quatre valeurs manquantes du volume de sortie.}
+
+Chaque case de sortie vaut la somme, sur les trois canaux, des produits terme à terme entre la fenêtre et le filtre, plus le
+biais du filtre (\renvoi{C4.3}{C4:conv}) :
+\[o[i,j,f]=\sum_{c=0}^{2}\ \sum_{u=0}^{2}\sum_{v=0}^{2}x[2i+u,\,2j+v,\,c]\;w_f[u,v,c]\;+\;b_f.\]
+Les cases manquantes sont $o[0,0,0]$ et $o[2,2,0]$ (filtre $W_0$, biais $b_0=1$), puis $o[0,1,1]$ et $o[2,1,1]$ (filtre $W_1$,
+biais $b_1=0$). Dans les tableaux ci-dessous, la fenêtre est à gauche et la tranche du filtre à droite.
+
+\newcommand{\mat}[1]{\begin{pmatrix}#1\end{pmatrix}}
+\newcommand{\fois}{\;{\had}\;}
+
+\emph{Case $o[0,0,0]$ : lignes 0 à 2, colonnes 0 à 2, filtre $W_0$.}
+\begin{align*}
+c=0:&\quad\mat{0&0&0\\0&0&0\\0&1&0}\fois\mat{-1&0&1\\0&0&1\\1&-1&1}\ \longrightarrow\ 1\times(-1)=-1,\\
+c=1:&\quad\mat{0&0&0\\0&2&1\\0&2&1}\fois\mat{-1&0&1\\1&-1&1\\0&1&0}\ \longrightarrow\ -2+1+2+0=1,\\
+c=2:&\quad\mat{0&0&0\\0&2&1\\0&1&0}\fois\mat{-1&1&1\\1&1&0\\0&-1&0}\ \longrightarrow\ 2+0-1=1.
+\end{align*}
+D'où $o[0,0,0]=-1+1+1+b_0=1+1=2$.
+
+\emph{Case $o[2,2,0]$ : lignes 4 à 6, colonnes 4 à 6, filtre $W_0$.}
+\begin{align*}
+c=0:&\quad\mat{2&0&0\\2&0&0\\0&0&0}\fois\mat{-1&0&1\\0&0&1\\1&-1&1}\ \longrightarrow\ -2+0=-2,\\
+c=1:&\quad\mat{2&2&0\\0&1&0\\0&0&0}\fois\mat{-1&0&1\\1&-1&1\\0&1&0}\ \longrightarrow\ -2+0-1=-3,\\
+c=2:&\quad\mat{1&0&0\\1&1&0\\0&0&0}\fois\mat{-1&1&1\\1&1&0\\0&-1&0}\ \longrightarrow\ -1+1+1=1.
+\end{align*}
+D'où $o[2,2,0]=-2-3+1+b_0=-4+1=-3$.
+
+\emph{Case $o[0,1,1]$ : lignes 0 à 2, colonnes 2 à 4, filtre $W_1$.}
+\begin{align*}
+c=0:&\quad\mat{0&0&0\\0&1&0\\0&2&0}\fois\mat{0&1&-1\\0&-1&0\\0&-1&1}\ \longrightarrow\ -1-2=-3,\\
+c=1:&\quad\mat{0&0&0\\1&2&1\\1&2&0}\fois\mat{-1&0&0\\1&-1&0\\1&-1&0}\ \longrightarrow\ 1-2+1-2=-2,\\
+c=2:&\quad\mat{0&0&0\\1&1&2\\0&0&1}\fois\mat{-1&1&-1\\0&-1&-1\\1&0&0}\ \longrightarrow\ -1-2+0=-3.
+\end{align*}
+D'où $o[0,1,1]=-3-2-3+b_1=-8$.
+
+\emph{Case $o[2,1,1]$ : lignes 4 à 6, colonnes 2 à 4, filtre $W_1$.}
+\begin{align*}
+c=0:&\quad\mat{0&0&2\\1&2&2\\0&0&0}\fois\mat{0&1&-1\\0&-1&0\\0&-1&1}\ \longrightarrow\ -2-2=-4,\\
+c=1:&\quad\mat{2&2&2\\1&2&0\\0&0&0}\fois\mat{-1&0&0\\1&-1&0\\1&-1&0}\ \longrightarrow\ -2+1-2=-3,\\
+c=2:&\quad\mat{0&2&1\\2&1&1\\0&0&0}\fois\mat{-1&1&-1\\0&-1&-1\\1&0&0}\ \longrightarrow\ 2-1-1-1=-1.
+\end{align*}
+D'où $o[2,1,1]=-4-3-1+b_1=-8$.
+
+\begin{resultat}
+\[o[:,:,0]=\mat{\mathbf{2}&3&3\\3&7&3\\8&10&\mathbf{-3}},\qquad o[:,:,1]=\mat{-8&\mathbf{-8}&-3\\-3&1&0\\-3&\mathbf{-8}&-5}.\]
+\end{resultat}
+
+\emph{Contrôle de la méthode.} La même règle appliquée à la case encadrée de l'énoncé, $o[1,1,1]$ (lignes 2 à 4, colonnes 2 à 4,
+filtre $W_1$), donne $2+0+(-1)+b_1=1$, qui est bien la valeur affichée ; elle redonne aussi les treize autres valeurs déjà
+remplies.
+\end{exo}
+
+\end{document}

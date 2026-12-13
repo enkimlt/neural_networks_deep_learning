@@ -1,0 +1,415 @@
+\documentclass[11pt,a4paper]{article}
+\input{../preambule.tex}
+
+% ---------- Macros et réglages locaux à cette fiche -------------
+\DeclarePairedDelimiter{\floor}{\lfloor}{\rfloor}          % partie entière inférieure
+\DeclarePairedDelimiter{\ceil}{\lceil}{\rceil}             % partie entière supérieure
+\newcommand{\str}[1]{\textquotesingle#1\textquotesingle}   % chaîne Python dans \code : \str{same}
+\lstset{upquote=true}
+\tikzset{
+  grille/.style={matrix of math nodes,inner sep=0pt,column sep=-\pgflinewidth,row sep=-\pgflinewidth,
+    nodes={draw=gray!70,minimum size=5.4mm,inner sep=0pt,anchor=center,font=\small,text height=1.5ex,text depth=.3ex}},
+  paddee/.style={row 1/.style={nodes={fill=gray!25}},row 5/.style={nodes={fill=gray!25}},
+    column 1/.style={nodes={fill=gray!25}},column 5/.style={nodes={fill=gray!25}}},
+  fenA/.style={blue!70!black,very thick},
+  fenB/.style={orange!90!black,very thick,densely dashed},
+  fenC/.style={green!45!black,very thick,densely dotted},
+  cA/.style={fill=blue!18}, cB/.style={fill=orange!32}, cC/.style={fill=green!25}, cD/.style={fill=red!14},
+}
+% quadrillage n x n (coin haut gauche à l'origine, axe y vers le bas)
+\newcommand{\quadrillage}[1]{\foreach \k in {0,...,#1}{\draw[gray!60] (\k,0) -- (\k,#1); \draw[gray!60] (0,\k) -- (#1,\k);}}
+
+\begin{document}
+\fiche{C4}{Réseaux de neurones convolutifs}{Convolutional Neural Networks}
+
+\textit{Slides du chapitre 4 absents du dossier : fiche rédigée à partir des annales (rattrapage mai 2025, ex.~2 et 3) et du
+contenu standard ; à réaligner quand les slides seront ajoutés. Aussi : annale 2025--2026, ex.~1 et 2 ; slides CH3
+(section 9). Compléments non attestés par le dossier : « Hors cours ».}
+
+\textbf{Notations.} Volume d'entrée $H\times W\times C$ (hauteur, largeur, canaux : convention \emph{channels last} de
+Keras) ; filtre (\emph{filter}, \emph{kernel}) $K\times K\times C_{in}$ ; $F$ filtres ; pas (\emph{stride}) $S$ ;
+\emph{padding} $P$ ; $N$ désigne $H$ ou $W$ ; les indices commencent à 0, comme en Python.
+
+\section*{1. Pourquoi des CNN}
+
+\begin{exemple}[coût d'une couche dense sur une image]\label{C4:cout-dense}
+Une image $32\times32\times3$ aplatie est un vecteur de $32\cdot32\cdot3=3\,072$ entrées : une couche \code{Dense(100)}
+posée dessus a $(3\,072+1)\cdot100=307\,300$ paramètres. Une couche \code{Conv2D(100, 3)} sur 3 canaux en a
+$(3\cdot3\cdot3+1)\cdot100=2\,800$, quelle que soit la taille de l'image (\ref{C4:params}). De plus, l'aplatissement oublie
+quels pixels sont voisins : un motif appris à un endroit doit être réappris ailleurs. (Compte d'un réseau dense sur une
+image aplatie : annale 2025--2026, ex.~2.)
+\end{exemple}
+
+\begin{definition}[réseau convolutif : trois idées]\label{C4:idees}
+Un CNN remplace les premières couches denses par des couches de convolution, qui reposent sur :
+\begin{itemize}
+  \item \textbf{connexions locales} : chaque valeur de sortie ne dépend que d'une fenêtre $K\times K$ de l'entrée (sur tous
+  ses canaux), pas de l'image entière ;
+  \item \textbf{partage des poids} (\emph{weight sharing}) : les mêmes poids, ceux du filtre, servent à toutes les positions,
+  d'où peu de paramètres, en nombre indépendant de $H$ et $W$ ;
+  \item \textbf{équivariance par translation} : si l'image est décalée, la carte d'activation l'est aussi (aux effets de
+  bord et de stride près) ; un motif est détecté où qu'il se trouve.
+\end{itemize}
+\end{definition}
+
+\section*{2. L'opération de convolution}
+
+\begin{definition}[convolution d'un volume par un filtre]\label{C4:conv}
+Soit $x$ un volume $H\times W\times C_{in}$ et $\tilde x$ ce volume entouré de $P$ rangées de zéros de chaque côté
+(\emph{zero padding}). Un filtre est un bloc de poids $w\in\R^{K\times K\times C_{in}}$, \textbf{de même profondeur que
+l'entrée}, accompagné d'un biais $b\in\R$. La case $(i,j)$ de la sortie vaut
+\[
+  z_{i,j}\;=\;b+\sum_{u=0}^{K-1}\sum_{v=0}^{K-1}\sum_{c=0}^{C_{in}-1} w_{u,v,c}\;\tilde x_{\,iS+u,\;jS+v,\;c}\,.
+\]
+En pratique : (1) poser le filtre sur la fenêtre $K\times K$ dont le coin haut gauche est en $(iS,\,jS)$ ; (2) multiplier
+terme à terme, \textbf{sur tous les canaux} ; (3) sommer les $K\cdot K\cdot C_{in}$ produits ; (4) ajouter le biais, une
+seule fois. La fenêtre avance de $S$ cases, vers la droite puis vers le bas ; chaque position donne une case de la sortie :
+\begin{center}
+\begin{tikzpicture}[x=4mm,y=-4mm,>=Stealth,font=\footnotesize]
+  % ---- stride 1
+  \fill[gray!10] (0,0) rectangle (5,5); \quadrillage{5}
+  \draw[fenA] (0.08,0.08) rectangle (2.92,2.92);
+  \draw[fenB] (1.16,0.17) rectangle (3.84,2.83);
+  \draw[fenC] (2.08,0.26) rectangle (4.92,2.74);
+  \node[above] at (2.5,0) {entrée $5\times5$};
+  \draw[->,thick] (5.5,2.5) -- node[above]{$K=3$, $S=1$} (10.5,2.5);
+  \begin{scope}[shift={(11,1)}]
+    \fill[cA] (0,0) rectangle (1,1); \fill[cB] (1,0) rectangle (2,1); \fill[cC] (2,0) rectangle (3,1);
+    \quadrillage{3}
+    \node[above] at (1.5,0) {sortie $3\times3$};
+  \end{scope}
+  % ---- stride 2
+  \begin{scope}[shift={(20,0)}]
+    \fill[gray!10] (0,0) rectangle (5,5); \quadrillage{5}
+    \draw[fenA] (0.08,0.08) rectangle (2.92,2.92);
+    \draw[fenB] (2.16,0.17) rectangle (4.92,2.83);
+    \draw[fenC] (0.17,2.16) rectangle (2.83,4.92);
+    \node[above] at (2.5,0) {entrée $5\times5$};
+    \draw[->,thick] (5.5,2.5) -- node[above]{$K=3$, $S=2$} (10.5,2.5);
+    \begin{scope}[shift={(11,1.5)}]
+      \fill[cA] (0,0) rectangle (1,1); \fill[cB] (1,0) rectangle (2,1); \fill[cC] (0,1) rectangle (1,2);
+      \quadrillage{2}
+      \node[above] at (1,0) {sortie $2\times2$};
+    \end{scope}
+  \end{scope}
+\end{tikzpicture}
+
+\end{center}
+\begin{itemize}
+  \item Un filtre produit une carte d'activation (\emph{feature map}) à deux dimensions.
+  \item $F$ filtres (chacun avec ses poids et son biais) produisent $F$ cartes empilées : la sortie est un volume de
+  profondeur $F$. La profondeur de sortie est le nombre de filtres, pas $C_{in}$.
+  \item Keras : \code{Conv2D(F, kernel\_size=K, strides=S, padding=...)} ; le premier argument est le nombre de filtres.
+  Le noyau a la forme $(K,K,C_{in},F)$, le biais la forme $(F,)$.
+\end{itemize}
+\end{definition}
+
+\begin{remarque}[corrélation croisée]\label{C4:correlation}
+La formule \ref{C4:conv} ne retourne pas le filtre : c'est une corrélation croisée (\emph{cross-correlation}) ; la
+convolution des mathématiques le retournerait de $180^\circ$ ($w_{K-1-u,\,K-1-v,\,c}$ à la place de $w_{u,v,c}$).
+Keras et les annales calculent sans retournement : on superpose le filtre tel qu'il est écrit.
+\end{remarque}
+
+\section*{3. Taille de sortie}
+
+\begin{proposition}[taille de sortie d'une convolution]\label{C4:taille}
+Pour une dimension d'entrée $N$ ($H$ ou $W$), un filtre de taille $K$, un padding $P$ de chaque côté et un stride $S$ :
+\[
+  O=\floor*{\frac{N+2P-K}{S}}+1 .
+\]
+Avec $F$ filtres, la sortie a la forme $O_H\times O_W\times F$.
+\end{proposition}
+\begin{idee}
+La fenêtre numéro $i$ couvre les indices $iS$ à $iS+K-1$ et doit tenir dans le volume paddé, de taille $N+2P$ : il faut
+$i\le (N+2P-K)/S$, d'où $i=0,1,\dots,\floor{(N+2P-K)/S}$. Si la division ne tombe pas juste, la fin n'est jamais lue.
+\end{idee}
+
+\begin{definition}[padding \code{valid} et \code{same}]\label{C4:padding}\leavevmode
+\begin{itemize}
+  \item \code{padding=\str{valid}} (valeur par défaut de Keras) : aucun zéro ajouté, $P=0$, donc $O=\floor{(N-K)/S}+1$.
+  Avec $S=1$ : $O=N-K+1$, chaque dimension perd $K-1$.
+  \item \code{padding=\str{same}} : Keras ajoute juste assez de zéros pour que $O=\ceil{N/S}$. Avec $S=1$, la taille est
+  conservée ($O=N$), ce qui correspond à $P=(K-1)/2$ pour $K$ impair ($K=3$ : $P=1$ ; $K=5$ : $P=2$). Avec $S=2$, la
+  taille est divisée par 2 (arrondie au-dessus) : elle n'est pas conservée.
+  \item Rôle du padding : garder la taille des cartes et faire compter les pixels du bord autant que les autres.
+\end{itemize}
+\end{definition}
+
+\begin{exemple}[tailles de sortie]\label{C4:ex-tailles}\leavevmode
+\begin{center}\small
+\begin{tabular}{@{}cccclcl@{}}
+\toprule
+$N$ & $K$ & $P$ & $S$ & Calcul & $O$ & Commentaire\\
+\midrule
+32 & 3 & 0 & 1 & $32-3+1$ & 30 & \code{valid} : perte de $K-1=2$\\
+32 & 3 & 1 & 1 & $32+2-3+1$ & 32 & \code{same}\\
+8 & 3 & 0 & 2 & $\floor{5/2}+1=2+1$ & 3 & la dernière colonne n'est pas lue\\
+5 & 3 & 1 & 2 & $\floor{4/2}+1$ & 3 & $=\ceil{5/2}$\\
+224 & 7 & 3 & 2 & $\floor{223/2}+1=111+1$ & 112 & $=\ceil{224/2}$\\
+\bottomrule
+\end{tabular}
+\end{center}
+Autres cas : $K=5$, $S=1$ donne $28\to24$ en \code{valid} et $28\to28$ en \code{same} ($P=2$) ; \code{same} avec $S=2$ donne
+$32\to16$, $13\to7$, $7\to4$.
+\end{exemple}
+
+\section*{4. Nombre de paramètres d'une couche de convolution}
+
+\begin{proposition}[paramètres d'une couche \code{Conv2D}]\label{C4:params}
+Une couche de $F$ filtres $K\times K$ appliquée à une entrée de profondeur $C_{in}$ a
+\[
+  (K\cdot K\cdot C_{in}+1)\cdot F\quad\text{paramètres}
+\]
+($K\cdot K\cdot C_{in}$ poids et $1$ biais par filtre). Ce nombre ne dépend \textbf{ni de $H$ et $W$, ni du stride, ni du
+padding}. Sans biais (\code{use\_bias=False}) : $K\cdot K\cdot C_{in}\cdot F$.
+
+Rappels : une couche dense de $n_{in}$ entrées et $n_{out}$ neurones a $(n_{in}+1)\cdot n_{out}$ paramètres (annale 2025--2026,
+ex.~1 Q2) ; pooling, \emph{Flatten} (Q3), activation et dropout n'en ont aucun.
+\end{proposition}
+
+\begin{exemple}[comptes de paramètres]\label{C4:ex-params}\leavevmode
+\begin{itemize}
+  \item \code{Conv2D(32, 3)} sur une image RVB ($C_{in}=3$) : $(3\cdot3\cdot3+1)\cdot32=28\cdot32=896$ ; sans biais, $864$.
+  \item \code{Conv2D(64, 3)} juste après ($C_{in}=32$ filtres précédents) : $(3\cdot3\cdot32+1)\cdot64=289\cdot64=18\,496$.
+  \item \code{Conv2D(10, 5)} sur une image en niveaux de gris ($C_{in}=1$) : $(5\cdot5\cdot1+1)\cdot10=260$.
+\end{itemize}
+\end{exemple}
+
+\section*{5. Une convolution calculée à la main}
+
+\begin{exemple}[entrée $5\times5\times2$ déjà paddée, un filtre $3\times3\times2$, stride 2]\label{C4:ex-conv}
+L'image d'origine est $3\times3\times2$ ; le volume ci-dessous contient \textbf{déjà} le padding $P=1$ (cases grises), il
+ne faut pas en rajouter. Taille de sortie : $\floor{(5-3)/2}+1=2$, soit une carte $2\times2$ (un seul filtre).
+
+\begin{center}
+\begin{tikzpicture}[font=\small]
+  \matrix (A) [grille,paddee] {
+    0 & 0 & 0 & 0 & 0\\
+    0 & 1 & 2 & 0 & 0\\
+    0 & 0 & 1 & 2 & 0\\
+    0 & 2 & 0 & 1 & 0\\
+    0 & 0 & 0 & 0 & 0\\};
+  \matrix (B) [grille,paddee,right=7mm of A] {
+    0 & 0 & 0 & 0 & 0\\
+    0 & 2 & 0 & 1 & 0\\
+    0 & 1 & 1 & 0 & 0\\
+    0 & 0 & 2 & 1 & 0\\
+    0 & 0 & 0 & 0 & 0\\};
+  \matrix (W0) [grille,nodes={fill=red!9},right=12mm of B] {
+    1 & 0 & -1\\
+    0 & 1 & -1\\
+    -1 & 1 & 0\\};
+  \matrix (W1) [grille,nodes={fill=red!9},right=5mm of W0] {
+    0 & 1 & 0\\
+    1 & -1 & 0\\
+    1 & 0 & -1\\};
+  \node (b) [draw=gray!70,fill=red!9,minimum size=5.4mm,inner sep=0pt,right=8mm of W1] {$1$};
+  \matrix (Z) [grille,right=12mm of b] {
+    |[cA]| -3 & |[cB]| 2\\
+    3 & 4\\};
+  \foreach \M in {A,B}{
+    \draw[fenA] (\M-1-1.north west) rectangle (\M-3-3.south east);
+    \draw[fenB] ($(\M-1-3.north west)+(1.4pt,-1.4pt)$) rectangle ($(\M-3-5.south east)+(-1.4pt,1.4pt)$);
+  }
+  \node[above=1pt of A] {\code{x[:,:,0]}};
+  \node[above=1pt of B] {\code{x[:,:,1]}};
+  \node[above=1pt of W0] {\code{w[:,:,0]}};
+  \node[above=1pt of W1] {\code{w[:,:,1]}};
+  \node[above=1pt of b] {biais \code{b}};
+  \node[above=1pt of Z] {sortie \code{z}};
+  \node[below=1pt of A,xshift=17mm] {\footnotesize entrée $5\times5\times2$ (padding inclus)};
+  \node[below=1pt of W0,xshift=10.5mm] {\footnotesize filtre $3\times3\times2$};
+\end{tikzpicture}
+\end{center}
+
+\textbf{Case $(0,0)$} (trait plein : lignes 0 à 2, colonnes 0 à 2), fenêtre et filtre lus ligne par ligne :
+\begin{align*}
+\text{canal 0 :}\ &\bigl(0\cdot1+0\cdot0+0\cdot(-1)\bigr)+\bigl(0\cdot0+1\cdot1+2\cdot(-1)\bigr)+\bigl(0\cdot(-1)+0\cdot1+1\cdot0\bigr)=0-1+0=-1\\
+\text{canal 1 :}\ &\bigl(0\cdot0+0\cdot1+0\cdot0\bigr)+\bigl(0\cdot1+2\cdot(-1)+0\cdot0\bigr)+\bigl(0\cdot1+1\cdot0+1\cdot(-1)\bigr)=0-2-1=-3\\
+&z_{0,0}=\text{canal 0}+\text{canal 1}+\text{biais}=-1+(-3)+1=-3 .
+\end{align*}
+\textbf{Case $(0,1)$} : stride 2, la fenêtre saute de deux colonnes (tirets : lignes 0 à 2, colonnes 2 à 4).
+\begin{align*}
+\text{canal 0 :}\ &\bigl(0\cdot1+0\cdot0+0\cdot(-1)\bigr)+\bigl(2\cdot0+0\cdot1+0\cdot(-1)\bigr)+\bigl(1\cdot(-1)+2\cdot1+0\cdot0\bigr)=0+0+1=1\\
+\text{canal 1 :}\ &\bigl(0\cdot0+0\cdot1+0\cdot0\bigr)+\bigl(0\cdot1+1\cdot(-1)+0\cdot0\bigr)+\bigl(1\cdot1+0\cdot0+0\cdot(-1)\bigr)=0-1+1=0\\
+&z_{0,1}=1+0+1=2 .
+\end{align*}
+\textbf{Deuxième ligne de la sortie} : la fenêtre descend de deux lignes (lignes 2 à 4).
+Case $(1,0)$, colonnes 0 à 2 : canal 0 $\to1$, canal 1 $\to1$, d'où $z_{1,0}=1+1+1=3$.
+Case $(1,1)$, colonnes 2 à 4 : canal 0 $\to2$, canal 1 $\to1$, d'où $z_{1,1}=2+1+1=4$.
+Avec un second filtre, on referait le même calcul avec ses poids et son biais : la sortie serait $2\times2\times2$.
+En retournant le filtre de $180^\circ$ on trouverait $\begin{psmallmatrix}2&-3\\5&2\end{psmallmatrix}$ : ce n'est pas le
+calcul attendu (\ref{C4:correlation}).
+\end{exemple}
+
+% À VÉRIFIER : l'énoncé du rattrapage 2025, ex. 3, ne donne pas le stride ; il se déduit des tailles (7x7 -> 3x3 avec K = 3).
+\begin{alerte}[title={Attention à l'énoncé (rattrapage 2025, ex.~3)}]
+Figure reprise de la démonstration de convolution du cours CS231n de Stanford, en notation NumPy : \code{x[:,:,c]} est le
+canal $c$ de l'entrée, \code{w0[:,:,c]} la tranche $c$ du filtre \code{W0}, \code{o[:,:,k]} la carte du filtre numéro $k$.
+\begin{itemize}
+  \item « Input Volume (+pad 1) (7x7x3) » : le volume $7\times7$ affiché contient déjà la bordure de zéros (image
+  $5\times5\times3$). On ne rajoute pas de padding.
+  \item Le stride n'est pas écrit : il se déduit des tailles, $3=\floor{(7-3)/S}+1$ donne $S=2$.
+  \item Deux filtres $3\times3\times3$, donc une sortie $3\times3\times2$ : \code{o[:,:,0]} se calcule avec \code{W0} et
+  \code{b0}, \code{o[:,:,1]} avec \code{W1} et \code{b1}. Pas de ReLU : la sortie affichée contient des valeurs négatives.
+\end{itemize}
+\end{alerte}
+
+\section*{6. Activation après la convolution}
+
+\begin{definition}[activation d'une carte]\label{C4:relu}
+Après la convolution, on applique la fonction d'activation à \textbf{chaque case} de chaque carte :
+$a_{i,j,k}=\sigma(z_{i,j,k})$, le plus souvent $\relu(z)=\max(0,z)$. La forme est inchangée et il n'y a aucun paramètre.
+En Keras, c'est l'argument \code{activation=\str{relu}} de \code{Conv2D}. Sur l'exemple \ref{C4:ex-conv} :
+$\relu\begin{psmallmatrix}-3&2\\3&4\end{psmallmatrix}=\begin{psmallmatrix}0&2\\3&4\end{psmallmatrix}$.
+Sans activation non linéaire, un empilement de convolutions resterait linéaire (affine avec les biais).
+\end{definition}
+
+\section*{7. Pooling}
+
+\begin{definition}[max pooling, average pooling]\label{C4:pooling}
+Une couche de pooling fait glisser une fenêtre de côté \code{pool\_size} avec un stride \code{strides} (par défaut égal à
+\code{pool\_size}) sur \textbf{chaque canal séparément}, et la remplace par une seule valeur : son maximum (\emph{max
+pooling}, \code{MaxPooling2D}) ou sa moyenne (\emph{average pooling}, \code{AveragePooling2D}).
+\end{definition}
+
+\begin{proposition}[forme de sortie et paramètres du pooling]\label{C4:pool-taille}
+Pour une fenêtre de taille $p$ et un stride $S$, sans padding : $O=\floor{(N-p)/S}+1$ (formule \ref{C4:taille} avec
+$K=p$, $P=0$) et $H\times W\times C\mapsto O_H\times O_W\times C$. La profondeur ne change pas et la couche n'a
+\textbf{aucun paramètre}. Cas usuel $p=2$, $S=2$ : $O=\floor{N/2}$, par exemple $24\to12$ ; pour une dimension impaire, la
+dernière ligne ou colonne est ignorée : $13\to6$, $7\to3$.
+
+Rôle : réduire $H$ et $W$ (donc le calcul et la couche dense qui suit) et apporter un peu d'invariance aux petites
+translations, le maximum ne dépendant pas de la position exacte dans la fenêtre.
+\end{proposition}
+
+\begin{exemple}[pooling $2\times2$, stride 2, sur une carte $4\times4$ : sortie $2\times2$]\label{C4:ex-pool}\leavevmode
+\begin{center}
+\begin{tikzpicture}[font=\small,>=Stealth]
+  \matrix (G) [grille] {
+    |[cA]| 1 & |[cA]| 3 & |[cB]| 2 & |[cB]| 0\\
+    |[cA]| 4 & |[cA]| 2 & |[cB]| 1 & |[cB]| 1\\
+    |[cC]| 0 & |[cC]| 1 & |[cD]| 5 & |[cD]| 2\\
+    |[cC]| 2 & |[cC]| 6 & |[cD]| 3 & |[cD]| 4\\};
+  \matrix (M) [grille,nodes={minimum width=9.5mm},right=17mm of G,yshift=6.2mm] {
+    |[cA]| 4 & |[cB]| 2\\
+    |[cC]| 6 & |[cD]| 5\\};
+  \matrix (V) [grille,nodes={minimum width=9.5mm},right=17mm of G,yshift=-6.2mm] {
+    |[cA]| 2{,}5 & |[cB]| 1\\
+    |[cC]| 2{,}25 & |[cD]| 3{,}5\\};
+  \draw[->,thick] ([yshift=6.2mm]G.east) -- node[above]{\footnotesize max} (M.west);
+  \draw[->,thick] ([yshift=-6.2mm]G.east) -- node[above]{\footnotesize moyenne} (V.west);
+  \node[right=2mm of M,anchor=west,font=\footnotesize] {$\max(1,3,4,2)=4$,\ $\max(2,0,1,1)=2$,\ $\max(0,1,2,6)=6$,\ $\max(5,2,3,4)=5$};
+  \node[right=2mm of V,anchor=west,font=\footnotesize] {$\frac{1+3+4+2}{4}=2{,}5$,\ $\frac{2+0+1+1}{4}=1$,\ $\frac{0+1+2+6}{4}=2{,}25$,\ $\frac{5+2+3+4}{4}=3{,}5$};
+\end{tikzpicture}
+\end{center}
+\end{exemple}
+
+\section*{8. Architecture type et lecture d'un \code{model.summary()}}
+
+\begin{definition}[architecture type d'un CNN de classification]\label{C4:archi}
+\[
+  \bigl[\,\text{Conv}\to\text{ReLU}\to\text{Pool}\,\bigr]\times n\;\longrightarrow\;\text{Flatten}\;\longrightarrow\;
+  \text{Dense (ReLU)}\;\longrightarrow\;\text{Dense (softmax)}.
+\]
+Au fil des blocs, $H$ et $W$ diminuent (pooling) et la profondeur augmente (de plus en plus de filtres).
+\emph{Flatten} transforme le volume $H\times W\times C$ en un vecteur de $H\cdot W\cdot C$ valeurs, sans paramètre ;
+la dernière couche dense a un neurone par classe.
+\end{definition}
+
+\begin{exemple}[formes et paramètres d'un petit CNN]\label{C4:ex-summary}
+Images $28\times28$ en niveaux de gris, 10 classes (exercice du type « rattrapage 2025, ex.~2 », autre modèle). Sous le
+code, le tableau affiché par \code{model.summary()}, complété par le calcul de chaque valeur.
+\begin{lstlisting}
+model = keras.Sequential([
+    layers.Input(shape=(28, 28, 1)),
+    layers.Conv2D(6, kernel_size=5, padding='valid', activation='relu'),
+    layers.MaxPooling2D(pool_size=(2, 2), strides=2),
+    layers.Conv2D(16, kernel_size=3, padding='same', activation='relu'),
+    layers.MaxPooling2D(pool_size=(2, 2), strides=2),
+    layers.Flatten(),
+    layers.Dense(32, activation='relu'),
+    layers.Dense(10, activation='softmax'),
+])
+\end{lstlisting}
+\begin{center}\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lllll@{}}
+\toprule
+\code{Layer (type)} & \code{Output Shape} & \code{Param \#} & Forme : calcul & Paramètres : calcul\\
+\midrule
+\code{conv2d (Conv2D)} & \code{(None, 24, 24, 6)} & \code{156} & $28-5+1=24$ ; $F=6$ & $(5\cdot5\cdot1+1)\cdot6$\\
+\code{max\_pooling2d (MaxPooling2D)} & \code{(None, 12, 12, 6)} & \code{0} & $\floor{(24-2)/2}+1=12$ & aucun\\
+\code{conv2d\_1 (Conv2D)} & \code{(None, 12, 12, 16)} & \code{880} & \code{same}, $S=1$ : $12$ ; $F=16$ & $(3\cdot3\cdot6+1)\cdot16$\\
+\code{max\_pooling2d\_1 (MaxPooling2D)} & \code{(None, 6, 6, 16)} & \code{0} & $\floor{(12-2)/2}+1=6$ & aucun\\
+\code{flatten (Flatten)} & \code{(None, 576)} & \code{0} & $6\cdot6\cdot16=576$ & aucun\\
+\code{dense (Dense)} & \code{(None, 32)} & \code{18,464} & 32 neurones & $(576+1)\cdot32$\\
+\code{dense\_1 (Dense)} & \code{(None, 10)} & \code{330} & 10 classes & $(32+1)\cdot10$\\
+\midrule
+\multicolumn{5}{@{}l@{}}{\code{Total params: 19,830}\quad$=156+880+18\,464+330$, tous entraînables (\code{Non-trainable params: 0})}\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item \code{None} est la taille du batch ; les tableaux des annales ne l'affichent pas (trois entiers par couche de
+  convolution ou de pooling, un seul après \emph{Flatten}).
+  \item Deuxième convolution : $C_{in}=6$, la profondeur de la carte qui entre, pas celle de l'image. La somme des lignes
+  doit redonner le total, que l'annale fournit.
+  \item Avec des images $32\times32\times1$, la dernière carte est $7\times7\times16$ (\emph{Flatten} : $784$) : les convolutions
+  gardent $156$ et $880$ paramètres, seule la première couche dense change, $(784+1)\cdot32=25\,120$ (total $26\,486$).
+\end{itemize}
+\end{exemple}
+
+\section*{9. Régularisation d'un CNN et compléments}
+
+\begin{remarque}[dropout et data augmentation]\label{C4:regul}
+Les techniques de C3 s'appliquent telles quelles : le dropout, surtout après les couches denses de la fin
+(\code{Dropout(0.5)} : aucun paramètre, forme inchangée), et la \emph{data augmentation} d'images (rotations, symétries,
+recadrages, bruit ; slides CH3), qui apprend au réseau les invariances que la convolution n'a pas d'elle-même.
+\end{remarque}
+
+\begin{horscours}[champ réceptif, convolution $1\times1$, global average pooling]\label{C4:hc-archi}\leavevmode
+\begin{itemize}
+  \item \emph{Champ réceptif} (\emph{receptive field}) : région de l'image dont dépend une case d'une carte ; il grandit
+  avec la profondeur (deux convolutions $3\times3$ empilées voient $5\times5$, trois voient $7\times7$).
+  \item \emph{Convolution $1\times1$} : combinaison linéaire des canaux en chaque position, $(C_{in}+1)\cdot F$ paramètres ;
+  elle change la profondeur, pas $H$ ni $W$.
+  \item \emph{Global average pooling} (\code{GlobalAveragePooling2D}) : moyenne de chaque carte entière,
+  $H\times W\times C\mapsto C$, sans paramètre ; à la place de \emph{Flatten}, il réduit beaucoup la couche dense qui suit.
+\end{itemize}
+\end{horscours}
+
+\begin{horscours}[batch normalization, transfer learning]\label{C4:hc-bn-tl}\leavevmode
+\begin{itemize}
+  \item \emph{Batch normalization} : normalise chaque canal sur le mini-batch, puis applique une échelle et un décalage
+  appris. En Keras : $4C$ paramètres pour $C$ canaux, dont $2C$ en \code{Non-trainable params}.
+  \item \emph{Transfer learning} : on réutilise les convolutions d'un réseau pré-entraîné sur un grand jeu d'images, gelées
+  (\code{trainable = False}), et on n'entraîne qu'une nouvelle tête dense.
+\end{itemize}
+\end{horscours}
+
+\begin{piege}
+\begin{itemize}
+  \item \textbf{Oublier le biais} : $+1$ par filtre (les annales précisent que tous les neurones ont un \emph{intercept}).
+  \item \textbf{Oublier $C_{in}$} : le filtre a la profondeur de son entrée, soit le nombre de filtres de la convolution
+  précédente (dans \code{Conv2D(16, 3)}, $16$ est $F$, la profondeur de sortie, et $3$ la taille $K$).
+  \item Les paramètres d'une convolution ne dépendent ni de $H$ et $W$, ni du stride, ni du padding.
+  \item \code{padding=\str{same}} ne conserve la taille que si le stride vaut 1 ; sinon $O=\ceil{N/S}$.
+  \item Pooling : 0 paramètre, mais $H$ et $W$ changent (pas la profondeur) ; dimension impaire : partie entière ($13\to6$).
+  \item Taille après \emph{Flatten} : $H\cdot W\cdot C$ de la \textbf{dernière} carte, les trois facteurs. Ne pas compter \code{None}.
+  \item Convolution à la main : l'entrée de l'annale est \textbf{déjà paddée} ; avec un stride 2 la fenêtre saute de 2 cases,
+  en largeur comme en hauteur ; on ne retourne pas le filtre ; on somme sur \textbf{tous} les canaux ; on ajoute le biais à
+  la fin, une seule fois ; on garde les valeurs négatives si la ReLU n'est pas demandée.
+\end{itemize}
+\end{piege}
+
+\begin{liens}
+\begin{itemize}
+  \item \textbf{C1} : une case de carte est un neurone ordinaire (somme pondérée, biais, activation), restreint à une
+  fenêtre et à poids partagés ; compte $(n_{in}+1)\cdot n_{out}$ d'une couche dense ; sortie softmax.
+  \item \textbf{C2} : même règle de la chaîne ; (standard) le gradient d'un poids partagé est la somme sur toutes ses
+  positions, et le max pooling ne transmet le gradient qu'à la case du maximum.
+  \item \textbf{C3} : dropout, data augmentation, pénalité L2 et early stopping, comme pour un réseau dense.
+\end{itemize}
+\end{liens}
+
+\end{document}

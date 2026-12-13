@@ -1,0 +1,446 @@
+\documentclass[11pt,a4paper]{article}
+\input{../preambule.tex}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+% Couleurs et styles des trois courbes d'activation (figure de la section 3)
+\definecolor{actA}{HTML}{257DE0}
+\definecolor{actB}{HTML}{F47230}
+\definecolor{actC}{HTML}{00B894}
+\tikzset{csig/.style={actA,line width=1.1pt},
+         ctanh/.style={actB,line width=1.1pt,dashed},
+         crelu/.style={actC,line width=1.1pt,dashdotted}}
+\begin{document}
+\fiche{C1}{Fondamentaux des réseaux de neurones}{Neural network fundamentals}
+
+\textit{Sources : slides CH3 (numéros imprimés sur les slides), p.~3--7, 31, 38, 45--47, 55--56, 59, 60, 65, 70--71 ;
+annale 2025--2026, ex.~1 (QCM 1 à 6, 9 à 12, 16) et ex.~2 ; rattrapage 05/2025, ex.~1 et 2.
+Slides du chapitre 1 absents du dossier : fiche rédigée à partir du rappel des slides CH3 (p.~3--7), des annales et du
+contenu standard ; à réaligner quand les slides seront ajoutés. Ce qui ne figure dans aucun document du dossier porte
+la mention « standard » ou « hors cours ».}
+
+\section*{1. Le neurone}
+
+\begin{definition}[neurone artificiel]\label{C1:neurone}
+Un neurone à $n$ entrées $x=(x_1,\dots,x_n)\in\R^n$ a pour paramètres des \emph{poids} $w=(w_1,\dots,w_n)\in\R^n$ et un
+\emph{biais} $b\in\R$. Il calcule une somme pondérée des entrées, puis lui applique une \emph{fonction d'activation}
+$\sigma:\R\to\R$ (slides CH3 p.~70 ; annale 2025--2026, QCM~1) :
+\[
+  z=\sum_{j=1}^{n}w_jx_j+b=w\T x+b\quad\text{(pré-activation)},\qquad a=\sigma(z)\quad\text{(activation = sortie du neurone)}.
+\]
+\end{definition}
+
+\begin{minipage}[c]{0.50\linewidth}
+\centering
+\begin{tikzpicture}[>=Stealth,font=\small,
+  ent/.style={circle,draw,minimum size=6.5mm,inner sep=0pt},
+  neu/.style={circle,draw,thick,minimum size=11mm,inner sep=0pt,fill=blue!5}]
+  \node[ent] (x1) at (0,1.15) {$x_1$};
+  \node[ent] (x2) at (0,0.33) {$x_2$};
+  \node at (0,-0.30) {$\vdots$};
+  \node[ent] (xn) at (0,-1.15) {$x_n$};
+  \node[ent,fill=gray!15] (un) at (2.7,1.55) {$1$};
+  \node[neu] (s) at (2.7,0) {$\sum$};
+  \node[neu] (a) at (4.9,0) {$\sigma$};
+  \draw[->] (x1) -- node[above,pos=.45]{$w_1$} (s);
+  \draw[->] (x2) -- node[above,pos=.45]{$w_2$} (s);
+  \draw[->] (xn) -- node[below,pos=.45]{$w_n$} (s);
+  \draw[->] (un) -- node[right]{$b$} (s);
+  \draw[->] (s) -- node[above]{$z$} (a);
+  \draw[->] (a) -- node[above]{$a=\sigma(z)$} (7.1,0);
+\end{tikzpicture}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.47\linewidth}
+\small
+\textbf{Vocabulaire des annales.}
+\begin{itemize}
+  \item biais $b$ = « intercept » = « bias term $w_0$ » ;
+  \item activation $a$ = « $X$ » ; fonction $\sigma$ = « $g$ » ;
+  \item $\delta=\dpart{\Lc}{z}$ = « $\Delta$ » (fiche C2).
+\end{itemize}
+\end{minipage}
+
+\begin{remarque}[rôle du biais]\label{C1:biais}
+Le biais est le poids $w_0$ d'une entrée constante $x_0=1$ : $z=\sum_{j=0}^{n}w_jx_j$. Il décale le seuil de
+l'activation ; sans lui, $x=0$ donne $z=0$. Un neurone à $n$ entrées a $n+1$ paramètres avec biais, $n$ sans : lire si
+l'énoncé dit « bias term » (annale 2025--2026, ex.~2) ou « no intercept » (ex.~3 ; rattrapage, ex.~1).
+\end{remarque}
+
+\section*{2. Couche dense et réseau feedforward}
+
+\begin{definition}[couche dense, \emph{fully connected}]\label{C1:dense}
+La couche $\ell$ regroupe $n_\ell$ neurones qui reçoivent tous le vecteur $a\lay{\ell-1}\in\R^{n_{\ell-1}}$, sortie de
+la couche précédente. Ses paramètres sont
+\[
+  W\lay{\ell}\in\R^{n_\ell\times n_{\ell-1}}\quad(\text{ligne } j=\text{poids du neurone } j),\qquad b\lay{\ell}\in\R^{n_\ell}.
+\]
+Elle calcule $z\lay{\ell}=W\lay{\ell}a\lay{\ell-1}+b\lay{\ell}$ puis $a\lay{\ell}=\sigma(z\lay{\ell})$, avec $\sigma$
+appliquée composante par composante : c'est la couche \code{Dense} de Keras. $W\lay{\ell}_{jk}$ relie le neurone $k$ de
+la couche $\ell-1$ au neurone $j$ de la couche $\ell$ ; l'annale 2025--2026 (ex.~3) écrit les indices dans l'autre sens
+(transposée).
+\end{definition}
+
+\begin{definition}[réseau feedforward (MLP), \emph{forward pass}]\label{C1:forward}
+Un réseau feedforward à $L$ couches (\emph{multilayer perceptron}, nom standard) enchaîne des couches denses, sans
+boucle. Le \emph{forward pass} calcule la sortie $h_\theta(x)$ pour une entrée $x$ (slides CH3 p.~7 et 70) :
+\[
+  a\lay{0}=x,\qquad
+  \begin{cases} z\lay{\ell}=W\lay{\ell}a\lay{\ell-1}+b\lay{\ell}\\ a\lay{\ell}=\sigma(z\lay{\ell})\end{cases}
+  \text{pour }\ell=1,\dots,L,\qquad a\lay{L}=h_\theta(x)=\yhat .
+\]
+\begin{itemize}
+  \item $\theta=\{W\lay{\ell},b\lay{\ell}\}_{\ell=1}^{L}\in\R^p$ : tous les paramètres (poids et biais), appris pendant
+  l'entraînement.
+  \item Couche d'entrée ($\ell=0$) : les données, aucun paramètre. Couches cachées : $\ell=1,\dots,L-1$. Sortie : $\ell=L$.
+  \item L'activation peut changer d'une couche à l'autre (annale 2025--2026, ex.~3 : sigmoid, tanh, puis ReLU) ; celle de la
+  sortie dépend de la tâche (section~4).
+  % À VÉRIFIER : slide p. 4, l'exemple à deux couches n'a pas d'activation en sortie alors que f^(l) = sigma(W x + b)
+  % et le forward pass p. 7 (a^(L) = sigma(z^(L))) en appliquent une à chaque couche. Lecture retenue : sigma dépend
+  % de la couche, identité en sortie dans l'exemple.
+\end{itemize}
+\end{definition}
+
+\begin{remarque}[le réseau est une fonction paramétrique composée]\label{C1:composee}
+Un réseau est une fonction $h_\theta:\mathcal X\to\mathcal Y$ composée de ses couches (slides CH3 p.~3--4) :
+\[
+  h_\theta=f\lay{L}\circ f\lay{L-1}\circ\dots\circ f\lay{1},\qquad f\lay{\ell}(u)=\sigma\bigl(W\lay{\ell}u+b\lay{\ell}\bigr).
+\]
+Un modèle \emph{linéaire en ses paramètres} s'écrit $h_\theta(x)=\theta\T\phi(x)$, avec des fonctions de base $\phi_k$
+fixées. Un réseau ne l'est pas : à cause de $\sigma$, $h_\theta(x)$ est non linéaire en $x$ \textbf{et} en $\theta$.
+Exemple à deux couches, sortie linéaire : $h_\theta(x)=W\lay{2}\sigma(W\lay{1}x+b\lay{1})+b\lay{2}$.
+\end{remarque}
+
+\begin{exemple}[forward pass, réseau 2--2--1]\label{C1:ex-forward}
+Entrée $x=(1,\,2)$ ; couche cachée ReLU, sortie sigmoid ;
+$W\lay{1}=\begin{psmallmatrix}1&-1\\0{,}5&1\end{psmallmatrix}$, $b\lay{1}=\begin{psmallmatrix}0{,}5\\-1\end{psmallmatrix}$,
+$W\lay{2}=\begin{psmallmatrix}2&-1\end{psmallmatrix}$, $b\lay{2}=0{,}5$.
+\begin{itemize}
+  \item $z\lay{1}=(1-2+0{,}5,\ 0{,}5+2-1)=(-0{,}5,\ 1{,}5)$, donc $a\lay{1}=\relu(z\lay{1})=(0,\ 1{,}5)$.
+  \item $z\lay{2}=2\times0-1\times1{,}5+0{,}5=-1$, donc $\yhat=\dfrac{1}{1+e^{1}}\approx0{,}2689$. Garder les $z\lay{\ell}$ :
+  ils resservent en C2.
+\end{itemize}
+\end{exemple}
+
+\section*{3. Fonctions d'activation}
+
+\begin{definition}[activations usuelles]\label{C1:activations}
+Dans ce tableau, $\sigma$ est la sigmoid (notation du rattrapage 05/2025) ; ailleurs, $\sigma$ est l'activation
+générique des slides.
+
+\smallskip
+{\small\renewcommand{\arraystretch}{1.35}
+\begin{tabularx}{\linewidth}{@{}l c c c X@{}}
+\toprule
+Activation & Formule & Image & Dérivée & Usage \\
+\midrule
+sigmoid & $\sigma(z)=\dfrac{1}{1+e^{-z}}$ & $]0,1[$ & $\sigma(z)\bigl(1-\sigma(z)\bigr)$ & sortie en classification binaire \\
+tanh & $\dfrac{e^{z}-e^{-z}}{e^{z}+e^{-z}}$ & $]{-1},1[$ & $1-\tanh^2(z)$ & couche cachée ; sortie centrée en $0$ \\
+ReLU & $\max(0,z)$ & $[0,+\infty[$ & $\1_{\{z>0\}}$ & couche cachée (choix par défaut) \\
+linéaire (identité) & $z$ & $\R$ & $1$ & sortie en régression \\
+softmax & $\dfrac{e^{z_k}}{\sum_{j=1}^{K}e^{z_j}}$ & $]0,1[^K$, somme $1$ & voir~\ref{C1:softmax} & sortie en classification multi-classe \\
+\bottomrule
+\end{tabularx}}
+
+\smallskip
+Sources : rattrapage, ex.~1 (sigmoid) ; annale 2025--2026, ex.~3 (dérivées), QCM 4, 5, 6, 12 (usages). Slides CH3
+p.~4 et 70 : ReLU, tanh, sigmoid cités sans formule. Formules de tanh et de softmax : standard.
+\end{definition}
+
+\begin{center}
+\begin{tikzpicture}[baseline=(current bounding box.north)]
+\begin{axis}[width=0.50\linewidth,height=3.9cm,axis lines=middle,axis line style={gray!70},
+  xmin=-4.6,xmax=4.6,ymin=-1.3,ymax=2.3,xtick={-4,-2,2,4},ytick={-1,1,2},
+  tick label style={font=\scriptsize,text=black!75},samples=121,
+  xlabel={\scriptsize$z$},xlabel style={at={(ticklabel* cs:1)},anchor=west}]
+  \addplot[csig,domain=-4.3:4.3]{1/(1+exp(-x))};
+  \addplot[ctanh,domain=-4.3:4.3]{tanh(x)};
+  \addplot[crelu,domain=-4.3:2.15]{max(0,x)};
+  \node[anchor=north west,font=\small] at (rel axis cs:0.02,1) {Activations};
+\end{axis}
+\end{tikzpicture}\hfill
+\begin{tikzpicture}[baseline=(current bounding box.north)]
+\begin{axis}[width=0.50\linewidth,height=3.9cm,axis x line=bottom,axis y line=left,axis line style={gray!70},
+  xmin=-4.6,xmax=4.6,ymin=-0.08,ymax=1.3,xtick={-4,-2,0,2,4},ytick={0,0.25,1},yticklabels={$0$,$\frac14$,$1$},
+  ymajorgrids,grid style={gray!25},
+  tick label style={font=\scriptsize,text=black!75},samples=121,
+  xlabel={\scriptsize$z$},xlabel style={at={(ticklabel* cs:1)},anchor=west}]
+  \addplot[csig,domain=-4.3:4.3]{exp(-x)/(1+exp(-x))^2};
+  \addplot[ctanh,domain=-4.3:4.3]{1-tanh(x)^2};
+  \addplot[crelu,domain=-4.3:0]{0};
+  \addplot[crelu,domain=0:4.3]{1};
+  \node[anchor=north west,font=\small] at (rel axis cs:0.04,1) {Dérivées};
+\end{axis}
+\end{tikzpicture}\\[1pt]
+{\small
+\tikz[baseline=-0.6ex]\draw[csig] (0,0)--(0.75,0);~sigmoid\qquad
+\tikz[baseline=-0.6ex]\draw[ctanh] (0,0)--(0.75,0);~tanh\qquad
+\tikz[baseline=-0.6ex]\draw[crelu] (0,0)--(0.75,0);~ReLU}
+\end{center}
+
+\begin{proposition}[dérivées des activations]\label{C1:derivees}\leavevmode
+\begin{enumerate}
+  \item Sigmoid : $\sigma'(z)=\sigma(z)(1-\sigma(z))=a(1-a)$, où $a=\sigma(z)$. Maximum $\sigma'(0)=\frac14$ ; limite $0$
+  en $\pm\infty$.
+  \item Tanh : $\tanh'(z)=1-\tanh^2(z)=1-a^2$, où $a=\tanh(z)$. Maximum $\tanh'(0)=1$ ; même limite.
+  \item ReLU : $\relu'(z)=\1_{\{z>0\}}$ ($1$ si $z>0$, $0$ si $z<0$) ; non dérivable en $0$, convention $\relu'(0)=0$.
+\end{enumerate}
+La dérivée se calcule à partir de l'activation $a$ du forward pass : formes « $X(1-X)$ » et « $1-X^2$ » de l'annale
+2025--2026 (ex.~3). Maxima et limites : standard.
+\end{proposition}
+\begin{idee}
+1 : $\sigma'(z)=\frac{e^{-z}}{(1+e^{-z})^2}=\frac{1}{1+e^{-z}}\cdot\frac{e^{-z}}{1+e^{-z}}=\sigma(z)(1-\sigma(z))$ ; le produit
+$u(1-u)$, $u\in\,]0,1[$, est maximal en $u=\frac12$, soit $z=0$.
+2 : $\tanh=\frac{\sinh}{\cosh}$, donc $\tanh'=\frac{\cosh^2-\sinh^2}{\cosh^2}=1-\tanh^2$.
+\end{idee}
+
+\begin{definition}[softmax, standard]\label{C1:softmax}
+$\softmax(z)_k=e^{z_k}\big/\sum_{j=1}^{K}e^{z_j}$ pour $z\in\R^K$, $k=1,\dots,K$.
+Exemple : $\softmax(2,\,1,\,0)\approx(0{,}665\ ;\ 0{,}245\ ;\ 0{,}090)$.
+\begin{itemize}
+  \item Chaque sortie est dans $]0,1[$ et leur somme vaut $1$ : $\yhat=\softmax(z\lay{L})$ se lit comme une loi de
+  probabilité sur $K$ classes mutuellement exclusives. Classe prédite : $\argmax_k\yhat_k$.
+  \item Elle agit sur le vecteur $z\lay{L}$ entier, pas composante par composante :
+  $\dpart{\yhat_k}{z_j}=\yhat_k(\1_{\{k=j\}}-\yhat_j)$.
+  \item Pour $K=2$ : $\softmax(z)_1=\sigma(z_1-z_2)$ ; la sigmoid est le cas à deux classes.
+\end{itemize}
+\end{definition}
+
+\begin{theoreme}[sans activation, le réseau est affine]\label{C1:affine}
+Soit un réseau à $L$ couches : $a\lay{0}=x$, $a\lay{\ell}=\sigma(W\lay{\ell}a\lay{\ell-1}+b\lay{\ell})$, $h_\theta(x)=a\lay{L}$.
+Si toutes les activations sont l'identité, $\sigma(z)=z$, alors (slides CH3 p.~60 et 65)
+% À VÉRIFIER : les slides p. 60 et 65 titrent « linear » ; le résultat démontré est « affine » (linéaire + biais),
+% ce que la slide p. 60 précise elle-même (« affine (linear + bias) »).
+\[
+  h_\theta(x)=\tilde Wx+\tilde b,\qquad
+  \tilde W=W\lay{L}W\lay{L-1}\cdots W\lay{1},\qquad
+  \tilde b=\sum_{k=1}^{L}W\lay{L}\cdots W\lay{k+1}\,b\lay{k},
+\]
+le produit vide (terme $k=L$) valant l'identité. Les slides titrent « linear » : le terme exact est affine.
+\end{theoreme}
+\begin{proof}
+Par récurrence sur $\ell$. Pour $\ell=1$ : $a\lay{1}=W\lay{1}x+b\lay{1}$ est affine en $x$.
+Si $a\lay{\ell-1}=Ax+c$, alors
+$a\lay{\ell}=W\lay{\ell}(Ax+c)+b\lay{\ell}=(W\lay{\ell}A)\,x+(W\lay{\ell}c+b\lay{\ell})$ : encore affine.
+La composée d'applications affines est donc affine. En déroulant :
+$a\lay{2}=W\lay{2}W\lay{1}x+W\lay{2}b\lay{1}+b\lay{2}$,
+$a\lay{3}=W\lay{3}W\lay{2}W\lay{1}x+W\lay{3}W\lay{2}b\lay{1}+W\lay{3}b\lay{2}+b\lay{3}$, et ainsi de suite jusqu'à $a\lay{L}$.
+\end{proof}
+
+\begin{corollaire}[pourquoi une non-linéarité]\label{C1:nonlin}
+Sans activation non linéaire, un réseau profond se réduit à \textbf{un seul} modèle linéaire : la profondeur n'apporte
+rien. Il faut des activations non linéaires pour approcher des fonctions non linéaires (slides CH3 p.~60).
+Exemple~\ref{C1:ex-forward} sans activation : $\tilde W=W\lay{2}W\lay{1}=(1{,}5\ \ {-3})$,
+$\tilde b=W\lay{2}b\lay{1}+b\lay{2}=2{,}5$, $\tilde Wx+\tilde b=-2$.
+\end{corollaire}
+
+\begin{remarque}[ReLU plutôt que sigmoid en couche cachée : \emph{vanishing gradient}]\label{C1:vanishing}
+La rétropropagation multiplie le gradient, à chaque couche traversée, par $\sigma'(z\lay{\ell})$ :
+$\delta\lay{\ell}=(W\lay{\ell+1})\T\delta\lay{\ell+1}\had\sigma'(z\lay{\ell})$ (slides CH3 p.~7 ; C2).
+La suite est standard.
+\begin{itemize}
+  \item \textbf{Sigmoid} : $\sigma'\le\frac14$, et $\sigma'\approx0$ dès que $|z|$ est grand (\emph{saturation} :
+  $\sigma'(5)\approx0{,}0066$). Sur $5$ couches, les facteurs $\sigma'$ pèsent au plus $(\frac14)^5\approx9{,}8\cdot10^{-4}$ :
+  le gradient s'évanouit, les premières couches n'apprennent presque plus. Tanh sature aussi.
+  \item \textbf{ReLU} : dérivée égale à $1$ pour tout $z>0$, donc pas de saturation du côté positif ; calcul peu coûteux
+  (un maximum, pas d'exponentielle). Elle réduit le vanishing gradient mieux que la sigmoid (annale 2025--2026,
+  QCM~4), mais elle n'est pas bornée et n'empêche pas l'overfitting.
+  \item \textbf{\emph{Dying ReLU}} : si $z<0$ pour tous les exemples, le neurone sort $0$ et son gradient est nul ; ses
+  poids ne bougent plus. Remèdes : Leaky ReLU $\max(\alpha z,z)$ avec $\alpha$ petit, learning rate plus faible.
+\end{itemize}
+\end{remarque}
+
+\section*{4. Couche de sortie et fonction de perte}
+
+\begin{definition}[perte d'un exemple, perte moyenne]\label{C1:perte}
+La perte $\ell(h_\theta(x_i),y_i)$ mesure l'écart entre la prédiction et le label $y_i$ pour \emph{un} exemple. La perte du
+modèle sur $\Dc=\{(x_i,y_i)\}_{i=1}^{N}$ est la moyenne (slides CH3 p.~3 et 59) :
+\[
+  \Lc(\theta)=\frac1N\sum_{i=1}^{N}\ell\bigl(h_\theta(x_i),y_i\bigr),\qquad
+  \nabla_\theta\Lc(\theta)=\frac1N\sum_{i=1}^{N}\nabla_\theta\,\ell\bigl(h_\theta(x_i),y_i\bigr).
+\]
+Chaque exemple contribue à l'erreur totale ; la moyenne rend la perte indépendante de $N$.
+\end{definition}
+
+\begin{definition}[pertes usuelles]\label{C1:pertes}
+Avec $\yhat=h_\theta(x)$ et $\log$ le logarithme népérien :
+\begin{itemize}
+  \item \textbf{MSE} : $\ell(\yhat,y)=\frac12(\yhat-y)^2$ (slides CH3 p.~59 ; annale 2025--2026, ex.~3). Le $\frac12$
+  simplifie la dérivée : $\dpart{\ell}{\yhat}=\yhat-y$. La perte \code{mse} de Keras est la moyenne des $(\yhat-y)^2$, sans
+  le $\frac12$ (standard).
+  \item \textbf{Binary cross-entropy} ($y\in\{0,1\}$, $\yhat\in\,]0,1[$) : $\ell(\yhat,y)=-y\log\yhat-(1-y)\log(1-\yhat)$
+  (slides CH3 p.~59). Pour $y=1$ : $\yhat=0{,}9$ donne $-\log0{,}9\approx0{,}105$ ; $\yhat=0{,}1$ donne $\approx2{,}303$.
+  \item \textbf{Categorical cross-entropy} (standard ; $y$ one-hot, $\yhat=\softmax(z\lay{L})$, $c$ la vraie classe) :
+  $\ell(\yhat,y)=-\sum_{k=1}^{K}y_k\log\yhat_k=-\log\yhat_c$.
+  Pour $\yhat=(0{,}7\ ;\ 0{,}2\ ;\ 0{,}1)$ et $c=1$ : $-\log0{,}7\approx0{,}357$.
+\end{itemize}
+\end{definition}
+
+\begin{proposition}[configurations cohérentes : sortie, perte, labels]\label{C1:sortie}
+La couche de sortie et la perte se choisissent ensemble, selon la tâche (annale 2025--2026, QCM 5, 6, 12).
+
+\smallskip
+{\small\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X l l l@{}}
+\toprule
+Tâche & Couche de sortie & Perte Keras & Labels \\
+\midrule
+Régression & \code{Dense(1)}, linéaire & \code{mse} & réel $y\in\R$ \\
+Classification binaire & \code{Dense(1)}, sigmoid & \code{binary\_crossentropy} & $y\in\{0,1\}$ \\
+Multi-classe ($K$ classes exclusives) & \code{Dense(K)}, softmax & \code{categorical\_crossentropy} & one-hot : $(0,0,1,0)$ \\
+(idem) & \code{Dense(K)}, softmax & \code{sparse\_categorical\_crossentropy} & entier : $2$ \\
+\bottomrule
+\end{tabularx}}
+\end{proposition}
+
+\begin{remarque}[lire le tableau]\label{C1:sparse}\leavevmode
+\begin{itemize}
+  \item Les deux pertes \code{categorical} et \code{sparse\_categorical} calculent la \emph{même} valeur $-\log\yhat_c$ ;
+  seul le format des labels change (standard). Sparse avec des labels one-hot : incohérent.
+  \item $K$ sigmoids en sortie sont indépendantes, leur somme ne vaut pas $1$ : elles conviennent à des classes non
+  exclusives (multi-label, standard). Une sortie linéaire avec \code{mse} ne donne pas des probabilités.
+  \item Standard : avec les couples du tableau (MSE avec son $\frac12$), l'erreur en sortie est $\delta\lay{L}=\yhat-y$ (C2).
+\end{itemize}
+\end{remarque}
+
+\section*{5. Apprentissage}
+
+\begin{definition}[apprentissage, descente de gradient]\label{C1:gd}
+Entraîner le réseau, c'est chercher $\theta^\star=\argmin_\theta\Lc(\theta)$ (slides CH3 p.~3). La descente de gradient
+déplace $\theta$ dans la direction opposée au gradient (slides CH3 p.~5) :
+\[
+  \theta\leftarrow\theta-\eta\,\nabla_\theta\Lc(\theta),\qquad \eta>0\ \text{le \emph{learning rate} (taille du pas)}.
+\]
+\begin{itemize}
+  \item $\eta$ trop petit : entraînement très lent. Trop grand : on dépasse le minimum, on diverge (slides CH3 p.~45).
+  \item $\eta$ est un \emph{hyperparamètre} : il est choisi, comme $|\Bc|$, alors que $\theta$ est appris (slides CH3
+  p.~38).
+\end{itemize}
+\end{definition}
+
+\begin{definition}[batch, mini-batch, SGD pur]\label{C1:sgd}
+Calculer $\nabla_\theta\Lc$ sur les $N$ exemples à chaque pas coûte cher. On l'estime sur un sous-ensemble aléatoire
+$\Bc$ : \emph{stochastic gradient descent} (SGD ; slides CH3 p.~31 et 47)
+\[
+  \theta\leftarrow\theta-\eta\,\nabla_\theta\frac{1}{|\Bc|}\sum_{i\in\Bc}\ell\bigl(h_\theta(x_i),y_i\bigr).
+\]
+\begin{center}\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+% À VÉRIFIER : la slide p. 31 dit seulement « Speed : slow / medium / fast » ; lecture retenue : coût d'une mise à jour.
+Méthode & Données par mise à jour & Vitesse d'une mise à jour & Bruit du gradient \\
+\midrule
+Batch & tout le jeu : $\Bc=\{1,\dots,N\}$ & lente & faible \\
+Mini-batch & un sous-ensemble : $1<|\Bc|<N$ & moyenne & modéré \\
+SGD pur & un seul exemple : $|\Bc|=1$ & rapide & élevé \\
+\bottomrule
+\end{tabular}
+\end{center}
+Le bruit du gradient diminue quand la taille du batch augmente ; il peut aider à sortir de minima locaux peu profonds,
+mais rend la trajectoire instable (slides CH3 p.~47). Voir l'annale 2025--2026, QCM~10.
+\end{definition}
+
+\begin{definition}[epoch, itération, batch size]\label{C1:epoch}
+\emph{Batch size} $|\Bc|$ : nombre d'exemples utilisés pour une mise à jour.
+\emph{Itération} (standard) : une mise à jour des paramètres, donc un mini-batch traité.
+\emph{Epoch} : un passage complet sur les données d'entraînement (slides CH3 p.~70), soit $\lceil N/|\Bc|\rceil$
+itérations.
+Exemple : $N=60\,000$ et $|\Bc|=128$ donnent $60\,000/128=468{,}75$, donc $469$ itérations par epoch (le dernier batch
+a $96$ exemples) ; $10$ epochs font $4\,690$ mises à jour.
+\end{definition}
+
+\begin{remarque}[boucle d'apprentissage, renvois]\label{C1:boucle}
+Pour chaque mini-batch : forward pass (\ref{C1:forward}), perte (\ref{C1:perte}), rétropropagation, mise à jour
+(\ref{C1:sgd}).
+\begin{itemize}
+  \item La \textbf{rétropropagation} (\emph{backpropagation}) calcule le gradient de la perte par rapport aux
+  paramètres (slides CH3 p.~7 ; annale 2025--2026, QCM~11) ; la mise à jour revient à l'optimiseur.
+  \item \textbf{Optimiseurs} (C3) : un learning rate unique pour tous les paramètres est sous-optimal (slides CH3
+  p.~45). Adam adapte le pas \emph{paramètre par paramètre}, à l'aide de moyennes mobiles du gradient et de son carré
+  (slides CH3 p.~55--56 ; annale 2025--2026, QCM 9 et 16).
+\end{itemize}
+\end{remarque}
+
+\section*{6. Compter les paramètres et les formes de sortie dans Keras}
+
+\begin{proposition}[paramètres et formes de sortie]\label{C1:params}
+(Annale 2025--2026, QCM 2, 3, ex.~2 ; rattrapage, ex.~2.)
+\begin{itemize}
+  \item \code{Dense(n\_out)} sur $n_{\text{in}}$ entrées, avec biais : $n_{\text{in}}\,n_{\text{out}}$ poids
+  $+\ n_{\text{out}}$ biais $=(n_{\text{in}}+1)\,n_{\text{out}}$ paramètres ; sortie \code{(None, n\_out)}.
+  Sans biais : $n_{\text{in}}\,n_{\text{out}}$. L'activation n'ajoute aucun paramètre.
+  \item \code{Flatten} : $0$ paramètre. Une entrée $(d_1,\dots,d_r)$ donne
+  \code{(None, }$d_1\times\dots\times d_r$\code{)}, canaux compris.
+  \item \code{Input} : $0$ paramètre, pas de ligne dans le tableau des annales. \code{None} est la taille du batch,
+  laissée libre (standard) : ce n'est pas un nombre à calculer.
+  \item Total d'un MLP : $p=\sum_{\ell=1}^{L}(n_{\ell-1}+1)\,n_\ell$, où $n_0$ est la taille de l'entrée aplatie.
+\end{itemize}
+\end{proposition}
+
+\begin{exemple}[tableau \code{model.summary()}]\label{C1:ex-summary}\leavevmode
+
+\begin{minipage}[c]{0.42\linewidth}
+\begin{lstlisting}[basicstyle=\ttfamily\footnotesize]
+model = models.Sequential([
+  layers.Input(shape=(28, 28, 1)),
+  layers.Flatten(),
+  layers.Dense(64, activation="relu"),
+  layers.Dense(16, activation="relu"),
+  layers.Dense(10, activation="softmax")
+])
+\end{lstlisting}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.565\linewidth}
+\footnotesize\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}llrl@{}}
+\toprule
+Layer (type) & Output Shape & Param \# & Calcul \\
+\midrule
+\code{flatten (Flatten)} & \code{(None, 784)} & $0$ & $28\times28\times1=784$ \\
+\code{dense (Dense)} & \code{(None, 64)} & $50\,240$ & $784\times64+64$ \\
+\code{dense\_1 (Dense)} & \code{(None, 16)} & $1\,040$ & $64\times16+16$ \\
+\code{dense\_2 (Dense)} & \code{(None, 10)} & $170$ & $16\times10+10$ \\
+\midrule
+\multicolumn{2}{@{}l}{Trainable params} & $51\,450$ & somme \\
+\bottomrule
+\end{tabular}
+\end{minipage}
+
+\smallskip
+Le $n_{\text{in}}$ d'une couche est le $n_{\text{out}}$ de la précédente. Comme dans l'annale 2025--2026 (ex.~2) : $9$
+entiers à fournir ($4$ formes, $4$ nombres de paramètres, $1$ total). Sans les biais on trouverait $51\,360$ : l'écart,
+$90=64+16+10$, est le nombre de neurones.
+\end{exemple}
+
+\begin{horscours}[théorème d'approximation universelle]\label{C1:universelle}
+Un réseau feedforward à \emph{une seule} couche cachée, d'activation non polynomiale (sigmoid, tanh, ReLU…) et de sortie
+linéaire, peut approcher uniformément, à une précision arbitraire, toute fonction continue sur un compact de $\R^n$, si
+elle a assez de neurones. Résultat d'existence : il ne dit ni combien de neurones il faut, ni comment trouver les
+poids. Faux avec l'activation identité (\ref{C1:affine}).
+\end{horscours}
+
+\begin{piege}
+\begin{itemize}
+  \item \textbf{Oublier les biais} : \code{Dense} a $(n_{\text{in}}+1)\,n_{\text{out}}$ paramètres, pas
+  $n_{\text{in}}\,n_{\text{out}}$ ni $n_{\text{in}}(n_{\text{out}}+1)$.
+  \item \code{Flatten} : $0$ paramètre, mais sa sortie compte \emph{toutes} les dimensions, canaux compris.
+  \item \code{sparse\_categorical\_crossentropy} avec des labels one-hot : sparse attend des entiers.
+  \item Sortie sigmoid en multi-classe exclusif (somme $\neq1$) ; softmax sur un seul neurone (sortie $1$).
+  \item Confondre \emph{epoch} (toutes les données), \emph{itération} (une mise à jour) et \emph{batch} (ses exemples).
+  \item Activations toutes linéaires : le réseau reste un modèle linéaire, même profond (\ref{C1:affine}).
+  \item Écrire $\sigma'(z)=z(1-z)$ au lieu de $a(1-a)$. Croire que ReLU est bornée ou empêche l'overfitting.
+  \item Confondre rétropropagation (calcule le gradient) et descente de gradient (l'utilise) ; paramètres (appris) et
+  hyperparamètres (choisis).
+\end{itemize}
+\end{piege}
+
+\begin{liens}
+\begin{itemize}
+  \item \textbf{C2} (rétropropagation) : part du forward pass (\ref{C1:forward}) et des dérivées (\ref{C1:derivees})
+  pour calculer les $\delta\lay{\ell}$ ; on y lit le vanishing gradient (\ref{C1:vanishing}).
+  \item \textbf{C3} (régularisation, optimisation) : complète \ref{C1:gd} et \ref{C1:sgd} par momentum, RMSProp et
+  Adam ; le nombre de paramètres (\ref{C1:params}) mesure la capacité du modèle.
+  \item \textbf{C4} (CNN) : finit par \code{Flatten} puis des \code{Dense} ; le comptage (\ref{C1:params}) s'étend
+  aux convolutions.
+\end{itemize}
+\end{liens}
+
+\end{document}

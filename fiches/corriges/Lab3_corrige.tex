@@ -1,0 +1,699 @@
+\documentclass[11pt,a4paper]{article}
+\input{../preambule.tex}
+\usepackage{pgfplots}\pgfplotsset{compat=1.18}
+% ---------- Macros locales (propres à ce corrigé) ----------
+% Encadré local pour les résultats : cadre noir sobre, comme sur une copie
+\newtcolorbox{resultat}{enhanced,breakable,sharp corners,boxrule=0.5pt,colback=white,colframe=black,left=4pt,right=4pt,top=2pt,bottom=2pt}
+% \question{numéro}{rappel bref de la question}
+\newcommand{\question}[2]{\par\medskip\noindent\textbf{\ifx\relax#1\relax Question.\else Question~#1.\fi}~\textit{#2}\par\smallskip}
+% \besoin{hauteur} : saut de page s'il reste moins que cette hauteur sur la page (pas de titre isolé en bas de page)
+\newcommand{\besoin}[1]{\par\begingroup\dimen0=\pagegoal\advance\dimen0 by-\pagetotal
+  \ifdim\dimen0<#1\relax\newpage\fi\endgroup}
+% \sect{numéro de section de l'énoncé}{titre}
+\newcommand{\sect}[2]{\besoin{5\baselineskip}\par\medskip\noindent{\large\bfseries §#1 -- #2}\par\nopagebreak}
+% \partie{titre} : titre de partie, plus compact que \section*
+\newcommand{\partie}[1]{\besoin{9\baselineskip}\par\bigskip\noindent{\Large\bfseries #1}\par\nopagebreak\smallskip}
+\newcommand{\obs}{\textbf{Observation.}~}
+\newcommand{\expl}{\textbf{Explication.}~}
+% Réglages locaux : code un peu plus petit, listes et encadrés serrés, style commun des courbes.
+\lstset{basicstyle=\ttfamily\footnotesize,aboveskip=3pt,belowskip=1pt,lineskip=-0.6pt}
+\setlist{itemsep=0pt,topsep=1pt,parsep=0pt}
+\tcbset{before skip=4pt,after skip=4pt}
+\setlength{\medskipamount}{4pt plus 1pt minus 1pt}\setlength{\smallskipamount}{2pt plus 1pt}\setlength{\parskip}{2pt}
+\pgfplotsset{courbes/.style={width=\linewidth,height=3.4cm,axis lines=left,grid=major,grid style={gray!25},
+  tick label style={font=\scriptsize},label style={font=\scriptsize},title style={font=\footnotesize,yshift=-4pt},
+  legend style={font=\scriptsize,draw=none,fill=white,fill opacity=0.85,text opacity=1,inner sep=1pt},
+  legend cell align=left,every axis plot/.append style={thick,mark=none},
+  /pgf/number format/use comma,/pgf/number format/1000 sep={\,}}}
+\begin{document}
+\fiche{Lab3}{Corrigé -- Lab 3 : régularisation}{Lab 3 -- Regularization in Deep Learning}
+
+\textit{Énoncé : \code{exercices/Lab3\_Regularization\_todo.pdf}. À lire après avoir cherché. Correction officielle absente du
+dossier : corrigé établi à partir de l'énoncé, de la fiche C3 et du notebook exécuté du dossier ; les valeurs numériques
+sont celles de cette exécution et varient d'une exécution à l'autre (sorties du notebook et \code{figures/results.json}).
+Renvois : « C3.17 » = fiche C3, énoncé n°17. Ce qui est propre à Keras (valeurs par défaut, convention de \code{l2}, contenu
+de \code{val\_loss}) vient de sa documentation : hors slides. Imports : \code{np}, \code{plt}, \code{keras}, \code{layers},
+\code{models}, \code{regularizers}.}
+
+% =====================================================================
+\partie{Partie 1 -- Classification IMDB (analyse de sentiment)}
+
+\sect{1}{Chargement du jeu IMDB}
+\question{1}{Charger IMDB en gardant les 10 000 mots les plus fréquents ; décrire les données.}
+\begin{lstlisting}
+from keras.datasets import imdb, boston_housing
+(train_data, train_labels), (test_data, test_labels) = imdb.load_data(num_words=10000)
+\end{lstlisting}
+\obs $25\,000$ critiques d'entraînement et $25\,000$ de test, dans un tableau numpy de \code{dtype=object}. La première
+commence par \code{[1, 14, 22, 16, 43, ...]}, a 218 mots et le label 1 (positif).
+
+\expl Une critique est une \textbf{liste d'entiers de longueur variable} : chaque entier est le rang d'un mot par fréquence.
+Les mots hors des $10\,000$ plus fréquents deviennent l'indice 2 (\code{<UNK>}) ; 0 et 1 sont réservés. Les longueurs
+diffèrent : on ne peut pas donner ces listes à une couche \code{Dense}, qui attend une entrée de taille fixe
+(\renvoi{C1.3}{C1:dense}).
+
+\sect{2}{Vectorisation des données (multi-hot)}
+\question{2--3}{Écrire \code{vectorize\_sequences} ; vectoriser, convertir les labels, vérifier les formes.}
+\begin{lstlisting}
+def vectorize_sequences(sequences, dimension=10000):
+    results = np.zeros((len(sequences), dimension), dtype="float32")
+    for i, sequence in enumerate(sequences):
+        results[i, sequence] = 1.0          # met à 1 les colonnes des mots présents
+    return results
+x_train, x_test = vectorize_sequences(train_data), vectorize_sequences(test_data)
+y_train = np.asarray(train_labels).astype("float32")
+y_test = np.asarray(test_labels).astype("float32")
+\end{lstlisting}
+\obs \code{x\_train} et \code{x\_test} : \code{(25000, 10000)} ; \code{y\_train} et \code{y\_test} : \code{(25000,)}. Le
+premier vecteur contient 120 uns : la critique a 218 mots, dont 120 distincts.
+
+\expl La composante $j$ vaut 1 si le mot $j$ apparaît \emph{au moins une fois} (la ligne $i$ est indexée par une liste).
+C'est un sac de mots (\emph{bag-of-words}) : on perd l'ordre des mots et leur nombre d'occurrences, on gagne une entrée de
+taille fixe, au prix de $25\,000\times10\,000\times4=10^9$ octets (1~Go) par matrice. Les labels passent en réels parce que
+la binary cross-entropy les compare à la sortie de la sigmoid.
+% À VÉRIFIER : énoncé p. 2, titre de la section 2 : « Vectorizing the data (one-hot encoding) », alors que la question 2
+% parle de « multi-hot encoding ». Vérifié sur le texte du PDF.
+\emph{Remarque sur l'énoncé} : le titre de la section dit « one-hot » ; un vecteur one-hot n'a qu'un seul 1, le terme juste
+est \emph{multi-hot}.
+
+\sect{3}{Effet de la taille du modèle}
+\question{4--5}{Modèles \emph{original} (deux couches de 16 unités) et \emph{smaller} (4 unités) ; paramètres.}
+\begin{lstlisting}
+def build_imdb_model(units=16, reg=None, dropout=None):      # resservira : Q8, 10, 13, 14, 19, 21
+    model = models.Sequential([keras.Input(shape=(10000,))])
+    for _ in range(2):
+        model.add(layers.Dense(units, activation="relu", kernel_regularizer=reg))
+        if dropout:
+            model.add(layers.Dropout(dropout))
+    model.add(layers.Dense(1, activation="sigmoid"))
+    model.compile(optimizer="rmsprop", loss="binary_crossentropy", metrics=["acc"])
+    return model
+original_model, smaller_model = build_imdb_model(16), build_imdb_model(4)   # puis .summary()
+\end{lstlisting}
+Une couche \code{Dense} a $(n_{\text{in}}+1)\,n_{\text{out}}$ paramètres et une sortie \code{(None, n\_out)}
+(\renvoi{C1.21}{C1:params}) :
+\begin{resultat}\small\centering
+\begin{tabular}{@{}lllll@{}}
+Modèle & 1\textsuperscript{re} couche cachée & 2\textsuperscript{e} couche cachée & Sortie & Total\\
+\midrule
+original & $(10\,000+1)\times16=160\,016$ & $(16+1)\times16=272$ & $16+1=17$ & $\mathbf{160\,305}$\\
+smaller & $(10\,000+1)\times4=40\,004$ & $(4+1)\times4=20$ & $4+1=5$ & $\mathbf{40\,029}$\\
+bigger (Q8) & $(10\,000+1)\times512=5\,120\,512$ & $(512+1)\times512=262\,656$ & $512+1=513$ & $\mathbf{5\,383\,681}$\\
+\end{tabular}
+\end{resultat}
+\emph{original} a 4 fois plus de paramètres que \emph{smaller} : presque tout est dans la première couche ($99{,}8$~\% pour
+\emph{original}), à cause des $10\,000$ entrées. La sortie sigmoid, lue comme la probabilité d'une critique positive, va
+avec \code{binary\_crossentropy} (\renvoi{C1.15}{C1:sortie}).
+
+\question{6}{Entraîner les deux modèles : 20 epochs, batch de 512, validation sur \code{(x\_test, y\_test)}.}
+\begin{lstlisting}
+def train(model, epochs=20, **kw):
+    h = model.fit(x_train, y_train, epochs=epochs, batch_size=512,
+                  validation_data=(x_test, y_test), verbose=0, **kw)
+    return h.history                       # clés : loss, acc, val_loss, val_acc
+hist = {"original": train(original_model), "smaller": train(smaller_model)}
+\end{lstlisting}
+Une epoch fait $\lceil25\,000/512\rceil=49$ mises à jour (48 batchs de 512 et un de 424), soit 980 en 20 epochs
+(\renvoi{C1.19}{C1:epoch}).
+% À VÉRIFIER : énoncé p. 2, Q6 : « using (x_test, y_test) as validation data ». Vérifié sur le texte du PDF.
+\begin{alerte}
+L'énoncé valide sur le jeu de test, puis choisit sur ce jeu la meilleure epoch et la meilleure technique : il ne reste
+aucun jeu indépendant pour l'évaluation finale, et les « meilleures \code{val\_loss} » sont optimistes. Il faudrait découper
+en trois (\renvoi{C3.6}{C3:split}) : prélever par exemple $10\,000$ critiques du jeu d'entraînement pour la validation, et
+n'évaluer sur le test qu'une fois, à la fin.
+\end{alerte}
+
+\question{7}{Tracer la \code{val\_loss} des deux modèles ; epoch du minimum ; interpréter.}
+\obs Epoch du minimum : \code{np.argmin(hist[n]["val\_loss"]) + 1}. Dans notre exécution (figure~1, à gauche),
+\emph{original} a son minimum de \code{val\_loss}, $0{,}2899$, à l'epoch 4, puis remonte à $0{,}6291$ à l'epoch 20 alors que
+sa \code{loss} d'entraînement baisse toujours ($0{,}0335$) ; \emph{smaller} : $0{,}2820$ à l'epoch 5, puis $0{,}4735$.
+
+\expl Quand la \code{val\_loss} remonte alors que la \code{loss} d'entraînement baisse encore, le modèle ajuste des
+particularités du jeu d'entraînement qui ne se généralisent pas : c'est l'overfitting (\renvoi{C3.3}{C3:overfitting},
+\renvoi{C3.7}{C3:courbes}). \emph{smaller} a moins de capacité (\renvoi{C3.4}{C3:capacite}) : il mémorise plus lentement, son
+minimum arrive plus tard et la remontée est plus douce. Trop réduit, il irait vers l'underfitting.
+
+\question{8--9}{Modèle \emph{bigger} (512 unités) ; comparer les trois modèles ; capacité et overfitting.}
+Code : \code{hist["bigger"] = train(build\_imdb\_model(512))} ; $5\,383\,681$ paramètres, environ 34 fois plus que l'original.
+
+\obs Dans notre exécution, \emph{bigger} a son minimum dès l'epoch 2 ($0{,}2712$), puis monte à $0{,}8117$ à l'epoch 20 ; sa
+\code{loss} d'entraînement tombe à $0{,}0001$ et son accuracy d'entraînement vaut $1{,}0000$ à partir de l'epoch 13. Écart
+final entre \code{val\_loss} et \code{loss} : $0{,}4120$ (\emph{smaller}), $0{,}5956$ (\emph{original}), $0{,}8116$ (\emph{bigger}).
+
+\begin{figure}[!ht]
+\begin{minipage}[t]{0.495\linewidth}
+\begin{tikzpicture}
+\begin{axis}[courbes,xlabel={epoch},ylabel={\texttt{val\_loss}},xmin=1,xmax=20,ymin=0.2,ymax=0.85,
+  title={Taille du modèle},legend pos=north west]
+\addplot[green!45!black] coordinates {(1,0.456) (2,0.353) (3,0.308) (4,0.288) (5,0.282) (6,0.282) (7,0.287) (8,0.294) (9,0.304) (10,0.316) (11,0.328) (12,0.343) (13,0.358) (14,0.373) (15,0.390) (16,0.407) (17,0.424) (18,0.439) (19,0.459) (20,0.474)}; \addlegendentry{smaller}
+\addplot[blue!70!black] coordinates {(1,0.350) (2,0.290) (3,0.301) (4,0.290) (5,0.313) (6,0.314) (7,0.356) (8,0.356) (9,0.370) (10,0.395) (11,0.436) (12,0.434) (13,0.497) (14,0.481) (15,0.516) (16,0.530) (17,0.596) (18,0.586) (19,0.687) (20,0.629)}; \addlegendentry{original}
+\addplot[red!75!black] coordinates {(1,0.318) (2,0.271) (3,0.294) (4,0.321) (5,0.307) (6,0.302) (7,0.372) (8,0.422) (9,0.465) (10,0.445) (11,0.558) (12,0.451) (13,0.589) (14,0.656) (15,0.696) (16,0.723) (17,0.753) (18,0.779) (19,0.797) (20,0.812)}; \addlegendentry{bigger}
+\end{axis}
+\end{tikzpicture}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.495\linewidth}
+\begin{tikzpicture}
+\begin{axis}[courbes,xlabel={epoch},ylabel={\texttt{val\_loss}},xmin=1,xmax=20,ymin=0.2,ymax=0.85,
+  title={Régularisation (même architecture)},legend pos=north east,legend columns=2]
+\addplot[blue!70!black] coordinates {(1,0.350) (2,0.290) (3,0.301) (4,0.290) (5,0.313) (6,0.314) (7,0.356) (8,0.356) (9,0.370) (10,0.395) (11,0.436) (12,0.434) (13,0.497) (14,0.481) (15,0.516) (16,0.530) (17,0.596) (18,0.586) (19,0.687) (20,0.629)}; \addlegendentry{original}
+\addplot[orange!85!black] coordinates {(1,0.390) (2,0.335) (3,0.340) (4,0.336) (5,0.346) (6,0.347) (7,0.356) (8,0.364) (9,0.380) (10,0.380) (11,0.401) (12,0.397) (13,0.421) (14,0.414) (15,0.423) (16,0.419) (17,0.455) (18,0.436) (19,0.433) (20,0.459)}; \addlegendentry{L2}
+\addplot[violet] coordinates {(1,0.658) (2,0.610) (3,0.582) (4,0.571) (5,0.560) (6,0.551) (7,0.540) (8,0.536) (9,0.530) (10,0.527) (11,0.525) (12,0.522) (13,0.508) (14,0.517) (15,0.505) (16,0.514) (17,0.500) (18,0.512) (19,0.502) (20,0.506)}; \addlegendentry{L1}
+\addplot[teal,dashed] coordinates {(1,0.535) (2,0.436) (3,0.360) (4,0.325) (5,0.301) (6,0.289) (7,0.288) (8,0.290) (9,0.313) (10,0.315) (11,0.328) (12,0.341) (13,0.365) (14,0.398) (15,0.414) (16,0.419) (17,0.437) (18,0.467) (19,0.483) (20,0.484)}; \addlegendentry{Dropout}
+\end{axis}
+\end{tikzpicture}
+\end{minipage}
+
+{\small\textit{Figure 1 -- Perte de validation par epoch dans notre exécution (\code{results.json}, clé
+\code{imdb\_histories}).}}
+\end{figure}
+
+\expl Avec $5{,}4$ millions de paramètres pour $25\,000$ exemples, \emph{bigger} peut apprendre le jeu d'entraînement par
+cœur, et il le fait vite : sa \code{val\_loss} repart à la hausse plus tôt et plus fort. Son accuracy de validation bouge
+peu ($0{,}8904$ puis $0{,}8788$) alors que sa \code{val\_loss} triple : il ne se trompe pas plus souvent, il se trompe avec
+plus d'assurance, ce que la cross-entropy pénalise fortement. \textbf{Conclusion} : plus la capacité est grande, plus
+l'overfitting commence tôt (epochs 5, 4, 2) et plus il est fort (\code{val\_loss} finale $0{,}47$ ; $0{,}63$ ; $0{,}81$). Une
+grande capacité réduit le biais et augmente la variance (\renvoi{C3.32}{C3:biais-variance}) : on préfère le modèle le plus
+simple qui suffit (rasoir d'Occam, \renvoi{C3.5}{C3:occam-nfl}).
+
+\sect{4}{Régularisation L2 (weight decay), puis L1 et L1+L2}
+\question{10--11}{Modèle original avec \code{regularizers.l2(0.001)} sur les couches cachées ; principe.}
+Code : \code{hist["L2"] = train(build\_imdb\_model(16, reg=regularizers.l2(0.001)))}. La régularisation L2 ajoute à la perte
+un terme proportionnel au carré des poids (\renvoi{C3.12}{C3:L2}) ; en descente de gradient, cela rétrécit les poids à
+chaque mise à jour (\emph{weight decay}, \renvoi{C3.13}{C3:weight-decay}) :
+\[
+\Lc_{\mathrm{L2}}(\theta)=\Lc_{\mathrm{train}}(\theta)+\frac\lambda2\lVert\theta\rVert_2^2,
+\qquad\theta\gets(1-\eta\lambda)\,\theta-\eta\,\nabla_\theta\Lc_{\mathrm{train}}(\theta).
+\]
+Dans Keras, \code{l2(0.001)} ajoute $0{,}001\sum w^2$ par matrice de poids, soit $\lambda=0{,}002$ dans la notation du cours.
+\code{kernel\_regularizer} pénalise les poids, pas les biais (\renvoi{C3.11}{C3:biais-lambda}) : ici
+$10\,000\times16+16\times16=160\,256$ poids, pour un modèle qui garde $160\,305$ paramètres.
+
+\question{12}{Comparer à l'original ; pourquoi un comportement différent à nombre de paramètres égal ?}
+\obs Dans notre exécution (figure~1, à droite), la \code{val\_loss} du modèle L2 est minimale à l'epoch 2 ($0{,}3346$), puis
+reste entre $0{,}33$ et $0{,}46$ ($0{,}4594$ à l'epoch 20) ; celle de l'original passe de $0{,}2899$ à $0{,}6291$. Écart
+final : $0{,}3016$ contre $0{,}5956$.
+
+\expl Les deux modèles peuvent \emph{représenter} les mêmes fonctions. Mais la pénalité fait payer les grands poids, ceux
+qui permettent d'épouser chaque exemple d'entraînement, bruit compris : l'apprentissage n'atteint plus ces solutions. La
+\textbf{capacité effective} baisse, la capacité de représentation est inchangée (\renvoi{C3.4}{C3:capacite}).
+\textbf{Pourquoi le minimum est plus haut} : dans Keras, \code{loss} et \code{val\_loss} contiennent le terme de pénalité. Au
+meilleur point, l'accuracy de validation du modèle L2 vaut $0{,}8870$, contre $0{,}8836$ pour l'original : ses prédictions ne
+sont pas moins bonnes.
+
+\question{13}{(Bonus) Modèles L1 et L1+L2 ; comparer les quatre courbes ; L1, L2 et sparsité.}
+Même fonction, avec \code{reg=regularizers.l1(0.001)}, puis \code{reg=regularizers.l1\_l2(l1=0.001, l2=0.001)}.
+
+\obs Dans notre exécution, les courbes L1 et L1+L2 sont hautes mais ne remontent pas : minimum $0{,}4997$ à
+l'epoch 17 pour L1, $0{,}4928$ à l'epoch 19 pour L1+L2. L'écart final n'est que de $0{,}0389$ et $0{,}0301$, mais l'accuracy
+d'entraînement plafonne à $0{,}8914$, contre $0{,}9904$ pour l'original.
+
+\expl La pénalité L1, $\lambda\sum_j|\theta_j|$, a pour gradient $\lambda\sign(\theta)$ (\renvoi{C3.14}{C3:L1}). Sa poussée
+vers zéro a une intensité \textbf{constante} $\eta\lambda$, même pour un poids minuscule, qui finit donc à zéro : le modèle
+devient creux (\emph{sparse}) et cesse d'utiliser une partie des $10\,000$ mots (sélection de variables). La poussée de L2,
+$\eta\lambda\theta_j$, est \textbf{proportionnelle} au poids et s'éteint près de zéro : les poids deviennent petits sans
+s'annuler (\renvoi{C3.15}{C3:L1-L2}). Avec $\lambda=0{,}001$, L1 est ici trop forte : presque plus d'overfitting, mais un
+modèle bridé, proche de l'underfitting (\renvoi{C3.10}{C3:regularisation}). Le notebook ne mesure pas la sparsité.
+
+\sect{5}{Dropout}
+\question{14--15}{Modèle original avec \code{Dropout(0.5)} après chaque couche cachée ; principe.}
+Code : \code{hist["Dropout"] = train(build\_imdb\_model(16, dropout=0.5))}. À l'entraînement, à chaque passe avant, un masque
+aléatoire met à zéro une partie des sorties de la couche précédente et les sorties gardées sont remises à l'échelle
+(\renvoi{C3.17}{C3:dropout}, \renvoi{C3.18}{C3:inverted-dropout}) :
+\[
+a^{(\ell)}_{\mathrm{drop}}=\frac{m^{(\ell)}}{p}\had a^{(\ell)},\qquad m^{(\ell)}_j\sim\mathrm{Bernoulli}(p),
+\qquad\E\bigl[a^{(\ell)}_{\mathrm{drop}}\bigr]=a^{(\ell)} .
+\]
+Dans les slides, $p$ est la probabilité de \textbf{garder} ; dans Keras, \code{rate} $=1-p$ est la fraction
+\textbf{désactivée}. Avec \code{Dropout(0.5)}, la moitié des 16 sorties est mise à zéro en moyenne et les autres sont
+multipliées par $1/0{,}5=2$. Au test et en validation, le dropout est inactif. La couche n'a aucun paramètre.
+\textbf{Pourquoi cela réduit l'overfitting} (\renvoi{C3.19}{C3:dropout-interpretation}) : un neurone ne peut plus compter sur
+la présence d'un autre neurone précis, donc les co-adaptations, qui servent à mémoriser des cas particuliers, sont cassées ;
+et chaque masque définit un sous-réseau : on entraîne à peu près un ensemble de sous-réseaux qui partagent leurs poids, dont
+on utilise la moyenne au test, ce qui réduit la variance.
+
+\question{16}{Comparer à l'original et conclure.}
+\obs Dans notre exécution (figure~1, à droite), le minimum de \code{val\_loss} arrive à l'epoch 7 ($0{,}2884$), contre
+l'epoch 4 ($0{,}2899$) pour l'original, et la remontée est plus lente : $0{,}4838$ à l'epoch 20, contre $0{,}6291$. Le
+dropout n'améliore pas le meilleur point : il \textbf{retarde} et \textbf{atténue} l'overfitting. Le modèle reste bon sur
+une plage d'epochs plus large, donc il dépend moins du choix exact du nombre d'epochs.
+
+\textbf{Perte d'entraînement au-dessus de la perte de validation.} Aux epochs 1 à 6, la \code{loss} d'entraînement du modèle
+avec dropout dépasse sa \code{val\_loss} ($0{,}6310$ contre $0{,}5347$ à l'epoch 1). Deux raisons : la première est calculée
+avec le dropout actif, sur un réseau privé de la moitié de ses unités cachées, la seconde sur le réseau entier ; et la
+première est la moyenne des 49 batchs de l'epoch, pendant que les poids s'améliorent, la seconde est mesurée en fin d'epoch.
+
+\sect{6}{(Bonus) Augmentation de données texte}
+\question{17}{Écrire \code{augment\_sequence(sequence, drop\_prob, unk\_prob, min\_len)}.}
+\begin{lstlisting}
+def augment_sequence(sequence, drop_prob=0.10, unk_prob=0.10, min_len=8, rng=np.random):
+    out = []
+    for w in sequence:
+        r = rng.random()
+        if r < drop_prob:
+            continue                                        # mot supprimé (word dropout)
+        out.append(2 if r < drop_prob + unk_prob else w)    # 2 = <UNK> ; sinon mot gardé
+    return out if len(out) >= min_len else list(sequence[:min_len])   # trop court : début d'origine
+\end{lstlisting}
+\expl \textbf{Pourquoi pas une permutation.} Le vecteur multi-hot ne dépend que de l'\emph{ensemble} des mots présents :
+permuter les mots donne exactement le même vecteur, donc aucun exemple nouveau. Une augmentation utile change l'entrée
+\emph{telle que le modèle la voit}, en gardant l'étiquette (\renvoi{C3.20}{C3:augmentation}) : supprimer ou masquer des mots
+change le vecteur, et le sentiment reste le même puisque $80$~\% des mots sont gardés.
+
+\question{18--19}{Classe \code{AugmentedBoWSequence} (\code{keras.utils.Sequence}) ; entraîner le modèle dropout avec.}
+\begin{lstlisting}
+class AugmentedBoWSequence(keras.utils.Sequence):
+    def __init__(self, sequences, labels, batch_size=512, aug_ratio=0.5, seed=42, **kwargs):
+        super().__init__(**kwargs)
+        self.sequences, self.labels = sequences, np.asarray(labels, dtype="float32")
+        self.batch_size, self.aug_ratio = batch_size, aug_ratio
+        self.rng, self.indices = np.random.default_rng(seed), np.arange(len(sequences))
+        self.on_epoch_end()
+    def __len__(self):                       # nombre de batchs par epoch
+        return int(np.ceil(len(self.sequences) / self.batch_size))
+    def __getitem__(self, idx):              # batch numéro idx : augmenté, puis vectorisé
+        batch_idx = self.indices[idx * self.batch_size:(idx + 1) * self.batch_size]
+        aug_mask = np.zeros(len(batch_idx), dtype=bool)
+        n_aug = int(round(self.aug_ratio * len(batch_idx)))
+        aug_mask[self.rng.choice(len(batch_idx), n_aug, replace=False)] = True
+        batch_seqs = [augment_sequence(self.sequences[i], rng=self.rng) if a else self.sequences[i]
+                      for i, a in zip(batch_idx, aug_mask)]
+        return vectorize_sequences(batch_seqs), self.labels[batch_idx]
+    def on_epoch_end(self):                  # nouvel ordre des exemples à chaque epoch
+        self.rng.shuffle(self.indices)
+aug_gen = AugmentedBoWSequence(train_data, y_train)
+aug_model = build_imdb_model(16, dropout=0.5)
+h = aug_model.fit(aug_gen, epochs=20, validation_data=(x_test, y_test), verbose=0)
+hist["Dropout+Aug"] = h.history
+\end{lstlisting}
+\code{len(aug\_gen)} vaut 49 ; un batch complet a les formes \code{(512, 10000)} et \code{(512,)}, dont 256 critiques
+augmentées, tirées à la volée avant la vectorisation. Seul le jeu d'entraînement est augmenté.
+
+\question{20}{Dropout seul contre dropout + augmentation : courbes et écart final.}
+\obs L'écart final est \code{val\_loss[-1] - loss[-1]}. Dans notre exécution, avec l'augmentation, le minimum de
+\code{val\_loss} passe de $0{,}2884$ (epoch 7) à $0{,}2743$ (epoch 4), la \code{val\_loss} finale de $0{,}4838$ à $0{,}4639$
+et l'écart final de $0{,}3541$ à $0{,}3168$.
+
+\expl Le modèle mémorise moins, parce que les exemples changent d'une epoch à l'autre. Le gain reste \textbf{modeste} : un
+mot supprimé ne modifie le vecteur que si toutes ses occurrences disparaissent ; le remplacement par \code{<UNK>} revient
+presque à une suppression, car la composante 2 vaut déjà 1 dès qu'une critique contient un mot hors vocabulaire ; et seule
+la moitié de chaque batch est augmentée.
+
+\sect{7}{(Bonus) Early stopping}
+\question{21--22}{\code{EarlyStopping} (patience 3, au plus 50 epochs) sur le modèle original ; \code{restore\_best\_weights}.}
+\begin{lstlisting}
+es_model = build_imdb_model(16)
+es = keras.callbacks.EarlyStopping(monitor="val_loss", patience=3, restore_best_weights=True)
+hist["EarlyStopping"] = train(es_model, epochs=50, callbacks=[es])
+n_run = len(hist["EarlyStopping"]["val_loss"])             # nombre d'epochs effectuées
+\end{lstlisting}
+\obs Dans notre exécution : 7 epochs effectuées sur 50 ; meilleure \code{val\_loss} $0{,}2876$ à l'epoch 4 ; le modèle rendu,
+réévalué par \code{es\_model.evaluate(x\_test, y\_test)}, donne bien $0{,}2876$.
+
+\expl Le callback surveille la \code{val\_loss} en fin d'epoch et retient le meilleur score. Les epochs 5, 6 et 7 ne
+l'améliorent pas ($0{,}3146$ ; $0{,}3167$ ; $0{,}3468$) : la patience de 3 est épuisée, l'entraînement s'arrête
+(\renvoi{C3.8}{C3:early-stopping}, \renvoi{C3.9}{C3:es-pratique}). La patience
+évite de s'arrêter sur une remontée passagère : ici la \code{val\_loss} remonte à l'epoch 3 ($0{,}2989$ après $0{,}2888$)
+avant son minimum de l'epoch 4.
+
+
+\textbf{Rôle de \code{restore\_best\_weights}.} Sans cette option, le modèle garde les poids de la \textbf{dernière} epoch
+effectuée (epoch 7, \code{val\_loss} $0{,}3468$), déjà en overfitting. Avec elle, Keras recharge à l'arrêt les poids de la
+\textbf{meilleure} epoch (epoch 4, $0{,}2876$) : on ne paie pas l'attente due à la patience.
+
+\sect{8}{Synthèse de la partie 1}
+\question{23}{Toutes les courbes ; tableau « meilleure \code{val\_loss}, epoch » par technique ; conclure.}
+\begin{center}\small\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Notre exécution & Meilleure \code{val\_loss} & Epoch & \code{val\_acc} à cette epoch & \code{val\_loss} finale & Écart final\\
+\midrule
+original & $0{,}2899$ & 4 & $0{,}8836$ & $0{,}6291$ & $0{,}5956$\\
+smaller & $0{,}2820$ & 5 & $0{,}8893$ & $0{,}4735$ & $0{,}4120$\\
+bigger & $0{,}2712$ & 2 & $0{,}8904$ & $0{,}8117$ & $0{,}8116$\\
+L2 & $0{,}3346$ & 2 & $0{,}8870$ & $0{,}4594$ & $0{,}3016$\\
+L1 & $0{,}4997$ & 17 & $0{,}8745$ & $0{,}5062$ & $0{,}0389$\\
+L1+L2 & $0{,}4928$ & 19 & $0{,}8742$ & $0{,}4943$ & $0{,}0301$\\
+Dropout & $0{,}2884$ & 7 & $0{,}8874$ & $0{,}4838$ & $0{,}3541$\\
+Dropout + augmentation & $0{,}2743$ & 4 & $0{,}8886$ & $0{,}4639$ & $0{,}3168$\\
+Early stopping (7 epochs) & $0{,}2876$ & 4 & $0{,}8850$ & $0{,}3468$ & $0{,}2234$\\
+\bottomrule
+\end{tabular}
+\end{center}
+% À VÉRIFIER : énoncé p. 4, Q23 : le tableau demandé classe les techniques par « best validation loss », alors que la
+% val_loss des modèles L1 / L2 contient la pénalité (comportement de Keras, vérifié par un test sur données synthétiques).
+\begin{itemize}
+  \item \textbf{Le minimum seul trompe.} \emph{bigger} a la plus petite \code{val\_loss} ($0{,}2712$), mais à l'epoch 2
+        seulement ; à l'epoch 20 c'est le plus mauvais. Un bon modèle reste bon quand on ne s'arrête pas à l'epoch idéale.
+        \emph{Remarque sur l'énoncé} : ce classement désavantage aussi L2 et L1, dont la \code{val\_loss} contient la
+        pénalité ; il faut lire l'accuracy et l'écart final.
+  \item \textbf{Capacité.} Réduire la taille, ou pénaliser les poids à architecture égale, retarde et atténue l'overfitting
+        (écart final $0{,}30$ pour L2, $0{,}04$ pour L1, contre $0{,}60$) ; il faut régler $\lambda$.
+  \item \textbf{Dropout, augmentation, early stopping.} Le dropout garde de bonnes performances plus longtemps ; avec
+        l'augmentation, on a la meilleure \code{val\_loss} des modèles de 16 unités ($0{,}2743$). L'early stopping récupère
+        le meilleur modèle sans effort et se combine avec tout le reste. Aucune technique n'est la meilleure partout
+        (\emph{No Free Lunch}, \renvoi{C3.5}{C3:occam-nfl}).
+\end{itemize}
+
+% =====================================================================
+\partie{Partie 2 -- Régression : Boston Housing (validation croisée K-fold)}
+
+\sect{9--10}{Chargement et normalisation des données}
+\question{1--2}{Charger \code{boston\_housing} ; normaliser avec les statistiques du train ; justifier.}
+\begin{lstlisting}
+(x_train, y_train), (x_test, y_test) = boston_housing.load_data()
+mean, std = x_train.mean(axis=0), x_train.std(axis=0)       # par variable, sur le train seulement
+x_train, x_test = (x_train - mean) / std, (x_test - mean) / std   # mêmes mean et std pour le test
+\end{lstlisting}
+\obs Formes \code{(404, 13)} et \code{(102, 13)}. Prix minimal $5\,000$~\$, maximal $50\,000$~\$, moyen $22\,395$~\$ : les
+cibles (\code{15.2}, \code{42.3}, \code{50.}, \dots) sont en \textbf{milliers de dollars}, ce que l'énoncé ne dit pas.
+
+\expl \textbf{Pourquoi normaliser} (argument standard, hors slides). Les 13 variables ont des échelles très différentes :
+sans normalisation, les plus grandes dominent les pré-activations et les gradients, et un même learning rate convient mal
+à tous les poids (\renvoi{C3.25}{C3:difficultes}). \textbf{Pourquoi les statistiques du train.} Le jeu de test représente
+des données inconnues à l'entraînement : utiliser sa moyenne ou son écart-type ferait entrer de l'information du test dans
+la préparation du modèle (fuite d'information), et l'évaluation ne serait plus honnête (\renvoi{C3.6}{C3:split}). De plus,
+une même valeur brute doit être transformée de la même façon à l'entraînement et au test.
+% À VÉRIFIER : énoncé p. 5, Q2 puis Q4 : les statistiques sont calculées une fois sur les 404 exemples, puis le K-fold
+% découpe ces mêmes exemples : chaque fold de validation a contribué à mean et std (fuite légère, simplification du TP).
+\emph{Remarque sur l'énoncé} : en validation croisée, il faudrait recalculer \code{mean} et \code{std} sur les trois folds
+d'entraînement de chaque tour ; le TP les calcule une fois sur les 404 exemples, ce qui est une fuite légère.
+
+\sect{11}{Définition du modèle}
+\question{3}{\code{build\_model()} : deux couches de 64 unités, sortie linéaire, perte \code{mse}, métrique \code{mae}.}
+\begin{lstlisting}
+def build_model():
+    model = models.Sequential([keras.Input(shape=(13,)),
+                               layers.Dense(64, activation="relu"),
+                               layers.Dense(64, activation="relu"),
+                               layers.Dense(1)])            # pas d'activation : sortie linéaire
+    model.compile(optimizer="rmsprop", loss="mse", metrics=["mae"])
+    return model
+\end{lstlisting}
+Paramètres : $(13+1)\times64=896$ ; $(64+1)\times64=4\,160$ ; $(64+1)\times1=65$ ; total $\mathbf{5\,121}$. Le réseau est
+petit exprès : avec 404 exemples, une grande capacité mènerait vite à l'overfitting (\renvoi{C3.4}{C3:capacite}).
+\textbf{Sortie linéaire} : la cible est un réel quelconque, qu'une sigmoid bornerait à $]0,1[$ (\renvoi{C1.15}{C1:sortie}).
+\textbf{MSE en perte} : la moyenne des $(\yhat-y)^2$ est différentiable partout et pénalise fortement les grosses erreurs
+(\renvoi{C1.14}{C1:pertes}) ; c'est elle que l'optimiseur minimise. \textbf{MAE en métrique} : la moyenne des $|\yhat-y|$ est
+dans l'unité de la cible, donc se lit directement ($2{,}5$ signifie $2\,500$~\$ d'erreur moyenne) ; une métrique est
+seulement suivie, elle n'entre pas dans le gradient.
+
+\sect{12}{Validation croisée K-fold ($K=4$, 100 epochs)}
+\question{4--5}{Un modèle neuf par fold (100 epochs, \code{batch\_size=1}) ; MAE moyenne et écart-type.}
+\begin{lstlisting}
+k, n_val = 4, len(x_train) // 4                             # 404 // 4 = 101 exemples par fold
+def get_fold(i, x, y, n_val):                               # fold i en validation, reste en train
+    val_x, val_y = x[i * n_val:(i + 1) * n_val], y[i * n_val:(i + 1) * n_val]
+    tr_x = np.concatenate([x[:i * n_val], x[(i + 1) * n_val:]], axis=0)
+    tr_y = np.concatenate([y[:i * n_val], y[(i + 1) * n_val:]], axis=0)
+    return tr_x, tr_y, val_x, val_y
+all_scores = []
+for i in range(k):
+    tr_x, tr_y, val_x, val_y = get_fold(i, x_train, y_train, n_val)
+    model = build_model()                                   # modèle neuf à chaque fold
+    model.fit(tr_x, tr_y, epochs=100, batch_size=1, verbose=0)
+    all_scores.append(model.evaluate(val_x, val_y, verbose=0)[1])     # evaluate renvoie [mse, mae]
+\end{lstlisting}
+Chaque fold de validation a 101 exemples ; il en reste 303 pour l'entraînement (\renvoi{C3.22}{C3:kfold}). On repart d'un
+modèle \textbf{neuf} à chaque tour : un modèle déjà entraîné aurait vu le fold de validation aux tours précédents.
+\begin{resultat}
+Dans notre exécution : MAE de $2{,}108$ ; $2{,}696$ ; $2{,}526$ ; $2{,}643$ ; moyenne $2{,}493\pm0{,}231$ (milliers de
+dollars). Le modèle se trompe en moyenne d'environ $2\,500$~\$, soit environ 11~\% du prix moyen ($22\,395$~\$).
+\end{resultat}
+\expl Les scores vont de $2{,}11$ à $2{,}70$ selon le fold : avec 101 exemples de validation, la note dépend beaucoup des
+maisons qui tombent dans le fold. Un seul découpage donnerait une estimation peu fiable. Avec le K-fold, chaque exemple
+sert une fois à la validation et trois fois à l'entraînement : la moyenne est plus stable, l'écart-type mesure l'incertitude.
+% À VÉRIFIER : énoncé p. 5, Q4 : « 100 epochs (batch_size=1) » ; p. 6, Q10 : « with batch_size=16 ». Vérifié sur le texte du PDF.
+
+\emph{Remarque sur l'énoncé} : \code{batch\_size=1} est le SGD pur du cours ($|\Bc|=1$, \renvoi{C3.24}{C3:minibatch}), soit
+303 mises à jour par epoch et $30\,300$ par fold : gradient très bruité, exécution longue. Surtout, la question 10 passe à
+\code{batch\_size=16} : le nombre d'epochs choisi ici ne se transpose pas (voir la question 10).
+
+\sect{13--14}{Suivi de la MAE de validation par epoch (500 epochs) et visualisation}
+\question{6--8}{Même validation croisée sur 500 epochs, en gardant \code{val\_mae} ; moyenne par epoch.}
+\begin{lstlisting}
+all_mae_histories = []
+for i in range(k):
+    tr_x, tr_y, val_x, val_y = get_fold(i, x_train, y_train, n_val)
+    h = build_model().fit(tr_x, tr_y, validation_data=(val_x, val_y),
+                          epochs=500, batch_size=1, verbose=0)
+    all_mae_histories.append(h.history["val_mae"])
+average_mae_history = np.mean(all_mae_histories, axis=0)    # moyenne des 4 folds, epoch par epoch
+\end{lstlisting}
+\obs Dans notre exécution (figure~2, à gauche, en gris) : MAE moyenne de $4{,}00$ à l'epoch 1, minimum $2{,}375$ à l'epoch
+25, puis remontée jusqu'à environ $3{,}2$ ($3{,}208$ à l'epoch 500), avec beaucoup de bruit.
+
+\expl \code{validation\_data} fait calculer la MAE de validation à la fin de chaque epoch. La remontée après le minimum est
+de l'overfitting : la courbe sert à choisir le nombre d'epochs, hyperparamètre réglé sur la validation
+(\renvoi{C3.21}{C3:hyperparametres}).
+
+\question{9}{Écrire \code{smooth\_curve(points, factor=0.9)} ; lisser sans les 10 premières epochs.}
+\begin{lstlisting}
+def smooth_curve(points, factor=0.9):
+    smoothed = []
+    for p in points:
+        smoothed.append(smoothed[-1] * factor + p * (1 - factor) if smoothed else p)
+    return smoothed
+smooth_mae = smooth_curve(average_mae_history[10:])
+best_epoch = int(np.argmin(smooth_mae)) + 11        # +10 epochs écartées, +1 (on compte dès 1)
+\end{lstlisting}
+\obs Dans notre exécution : minimum de la courbe lissée à l'epoch 35 (MAE lissée $2{,}392$).
+
+\expl La moyenne mobile exponentielle remplace chaque point par $s_i=0{,}9\,s_{i-1}+0{,}1\,p_i$, avec $s_0=p_0$ : le point
+vieux de $k$ epochs pèse $0{,}1\times0{,}9^k$, la courbe lissée moyenne à peu près les 10 dernières epochs (même moyenne
+mobile que dans RMSProp, \renvoi{C3.28}{C3:rmsprop}). Le bruit est gommé et le minimum ne dépend plus d'un creux accidentel.
+On écarte les 10 premières epochs parce qu'elles sont très hautes : elles écrasent l'échelle du graphique et, comme
+$s_0=p_0$, tireraient le début de la courbe lissée vers le haut. De l'epoch 20 à l'epoch 35, la MAE brute reste entre
+$2{,}375$ et $2{,}384$ : le choix exact compte peu.
+
+\begin{figure}[!ht]
+\begin{minipage}[t]{0.495\linewidth}
+\begin{tikzpicture}
+\begin{axis}[courbes,xlabel={epoch},ylabel={MAE de validation},xmin=0,xmax=500,ymin=2.2,ymax=4.1,
+  title={Partie 2 : MAE moyenne sur 4 folds},legend pos=south east]
+\addplot[gray!70,thin] coordinates {(1,4.001) (2,3.234) (3,2.980) (4,2.832) (5,2.745) (6,2.682) (7,2.632) (8,2.586) (9,2.549) (10,2.524) (11,2.497) (12,2.471) (13,2.452) (14,2.435) (15,2.420) (16,2.409) (17,2.401) (18,2.393) (19,2.383) (20,2.377) (21,2.379) (22,2.377) (23,2.377) (24,2.375) (25,2.375) (26,2.377) (27,2.376) (28,2.376) (29,2.379) (30,2.380) (31,2.376) (32,2.377) (33,2.377) (34,2.382) (35,2.384) (36,2.392) (37,2.396) (38,2.398) (39,2.398) (40,2.408) (41,2.408) (42,2.414) (43,2.414) (44,2.419) (45,2.421) (46,2.426) (47,2.424) (48,2.425) (49,2.425) (50,2.437) (51,2.440) (52,2.442) (53,2.453) (54,2.447) (55,2.455) (56,2.461) (57,2.465) (58,2.465) (59,2.469) (60,2.471) (61,2.478) (64,2.497) (67,2.508) (70,2.504) (73,2.524) (76,2.530) (79,2.554) (82,2.567) (85,2.579) (88,2.562) (91,2.555) (94,2.582) (97,2.586) (100,2.648) (103,2.650) (106,2.650) (109,2.653) (112,2.696) (115,2.664) (118,2.712) (121,2.687) (124,2.700) (127,2.672) (130,2.699) (133,2.748) (136,2.735) (139,2.744) (142,2.857) (145,2.780) (148,2.834) (151,2.835) (154,2.876) (157,2.905) (160,2.971) (163,3.076) (166,3.039) (169,2.904) (172,3.028) (175,3.124) (178,3.034) (181,3.039) (184,2.941) (187,3.177) (190,3.155) (193,3.090) (196,3.062) (199,3.286) (202,3.270) (205,3.153) (208,3.281) (211,3.095) (214,3.253) (217,3.093) (220,3.158) (223,3.239) (226,3.141) (229,3.154) (232,3.100) (235,3.197) (238,3.268) (241,3.157) (244,3.089) (247,3.131) (250,3.196) (253,3.205) (256,3.206) (259,3.369) (262,3.352) (265,3.187) (268,3.169) (271,3.226) (274,3.231) (277,3.159) (280,3.220) (283,3.305) (286,3.269) (289,3.248) (292,3.221) (295,3.243) (298,3.283) (301,3.212) (304,3.341) (307,3.284) (310,3.276) (313,3.244) (316,3.233) (319,3.305) (322,3.201) (325,3.466) (328,3.238) (331,3.369) (334,3.250) (337,3.338) (340,3.270) (343,3.314) (346,3.224) (349,3.296) (352,3.179) (355,3.214) (358,3.236) (361,3.200) (364,3.153) (367,3.170) (370,3.071) (373,3.180) (376,3.152) (379,3.119) (382,3.283) (385,3.209) (388,3.097) (391,3.132) (394,3.212) (397,3.066) (400,3.095) (403,3.159) (406,3.102) (409,3.120) (412,3.157) (415,3.210) (418,3.144) (421,3.218) (424,3.103) (427,3.027) (430,3.139) (433,3.117) (436,3.199) (439,3.186) (442,3.170) (445,3.096) (448,3.261) (451,3.134) (454,3.144) (457,3.178) (460,3.212) (463,3.184) (466,3.163) (469,3.153) (472,3.159) (475,3.129) (478,3.120) (481,3.199) (484,3.191) (487,3.195) (490,3.214) (493,3.288) (496,3.212) (499,3.184) (500,3.208)}; \addlegendentry{brute}
+\addplot[red!75!black] coordinates {(11,2.497) (13,2.490) (15,2.478) (17,2.464) (19,2.450) (21,2.436) (23,2.425) (25,2.415) (27,2.408) (29,2.402) (31,2.398) (33,2.394) (35,2.392) (37,2.392) (39,2.393) (41,2.396) (43,2.400) (45,2.403) (47,2.407) (49,2.411) (51,2.416) (53,2.422) (55,2.427) (57,2.434) (59,2.440) (61,2.447) (63,2.454) (65,2.462) (67,2.471) (69,2.478) (71,2.483) (77,2.504) (83,2.530) (89,2.550) (95,2.562) (101,2.587) (107,2.613) (113,2.645) (119,2.661) (125,2.679) (131,2.686) (137,2.710) (143,2.755) (149,2.772) (155,2.820) (161,2.878) (167,2.927) (173,2.963) (179,3.005) (185,3.036) (191,3.078) (197,3.087) (203,3.138) (209,3.152) (215,3.167) (221,3.161) (227,3.156) (233,3.163) (239,3.172) (245,3.154) (251,3.171) (257,3.181) (263,3.222) (269,3.211) (275,3.193) (281,3.189) (287,3.218) (293,3.234) (299,3.265) (305,3.278) (311,3.299) (317,3.268) (323,3.265) (329,3.282) (335,3.281) (341,3.274) (347,3.269) (353,3.259) (359,3.242) (365,3.215) (371,3.182) (377,3.191) (383,3.186) (389,3.167) (395,3.173) (401,3.158) (407,3.146) (413,3.143) (419,3.152) (425,3.136) (431,3.125) (437,3.140) (443,3.150) (449,3.157) (455,3.169) (461,3.165) (467,3.159) (473,3.147) (479,3.151) (485,3.168) (491,3.183) (497,3.199) (500,3.192)}; \addlegendentry{lissée}
+\draw[dashed] (axis cs:35,2.2)--(axis cs:35,3.0) node[above,font=\scriptsize,inner sep=1pt]{epoch 35};
+\end{axis}
+\end{tikzpicture}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.495\linewidth}
+\begin{tikzpicture}
+\begin{axis}[courbes,xlabel={epoch},ylabel={MAE de validation},xmin=0,xmax=200,ymin=0,ymax=12,
+  title={Partie 3 : MAE moyenne par optimiseur},legend pos=north east]
+\addplot[blue!70!black] coordinates {(1,17.26) (2,7.34) (3,5.04) (4,3.43) (5,3.78) (6,4.09) (7,3.38) (8,3.29) (9,3.23) (10,3.22) (11,3.03) (12,2.74) (13,2.85) (14,2.87) (15,2.81) (16,2.70) (17,2.51) (18,2.59) (19,2.59) (20,2.55) (21,2.56) (22,2.54) (23,2.46) (24,2.47) (25,2.48) (26,2.42) (27,2.42) (28,2.40) (29,2.43) (30,2.38) (31,2.43) (33,2.39) (35,2.38) (37,2.34) (39,2.33) (41,2.32) (43,2.34) (45,2.35) (47,2.33) (49,2.31) (51,2.48) (53,2.47) (55,2.71) (57,2.36) (59,2.28) (61,2.28) (63,2.28) (65,2.26) (67,2.24) (69,2.25) (71,2.25) (73,2.25) (75,2.25) (77,2.26) (79,2.26) (81,2.26) (83,2.25) (85,2.26) (87,2.24) (89,2.26) (91,2.26) (93,2.23) (95,2.24) (97,2.22) (99,2.23) (101,2.35) (103,2.56) (105,2.79) (107,2.69) (109,2.36) (111,2.28) (113,2.35) (115,2.32) (117,2.34) (119,2.29) (121,2.33) (123,2.33) (125,2.33) (127,2.34) (129,2.32) (131,2.32) (133,2.34) (135,2.35) (137,2.33) (139,2.32) (141,2.36) (143,2.33) (145,2.35) (147,2.33) (149,2.32) (151,2.30) (153,2.37) (155,2.34) (157,2.35) (159,2.34) (161,2.31) (163,2.35) (165,2.33) (167,2.38) (169,2.33) (171,2.34) (173,2.35) (175,2.37) (177,2.32) (179,2.32) (181,2.32) (183,2.35) (185,2.37) (187,2.39) (189,2.39) (191,2.38) (193,2.40) (195,2.40) (197,2.42) (199,2.44) (200,2.48)}; \addlegendentry{sgd}
+\addplot[orange!85!black] coordinates {(1,21.75) (2,21.40) (3,21.10) (4,20.84) (5,20.59) (6,20.35) (7,20.12) (8,19.90) (9,19.68) (10,19.47) (11,19.26) (12,19.05) (13,18.85) (14,18.64) (15,18.44) (16,18.24) (17,18.05) (18,17.85) (19,17.66) (20,17.47) (21,17.27) (22,17.08) (23,16.89) (24,16.70) (25,16.51) (26,16.32) (27,16.13) (28,15.94) (29,15.75) (30,15.56) (31,15.37) (33,15.00) (35,14.64) (37,14.28) (39,13.92) (41,13.57) (43,13.23) (45,12.90) (47,12.57) (49,12.25) (51,11.94) (53,11.63) (55,11.33) (57,11.04) (59,10.76) (61,10.49) (63,10.24) (65,9.99) (67,9.75) (69,9.52) (71,9.30) (73,9.10) (75,8.90) (77,8.71) (79,8.53) (81,8.36) (83,8.19) (85,8.03) (87,7.88) (89,7.73) (91,7.59) (93,7.46) (95,7.33) (97,7.20) (99,7.09) (101,6.97) (103,6.87) (105,6.77) (107,6.67) (109,6.59) (111,6.50) (113,6.42) (115,6.35) (117,6.27) (119,6.20) (121,6.13) (123,6.07) (125,6.01) (127,5.94) (129,5.88) (131,5.83) (133,5.77) (135,5.71) (137,5.66) (139,5.61) (141,5.56) (143,5.51) (145,5.46) (147,5.41) (149,5.37) (151,5.33) (153,5.29) (155,5.25) (157,5.21) (159,5.17) (161,5.14) (163,5.10) (165,5.07) (167,5.04) (169,5.00) (171,4.97) (173,4.94) (175,4.92) (177,4.89) (179,4.86) (181,4.83) (183,4.80) (185,4.78) (187,4.75) (189,4.73) (191,4.70) (193,4.68) (195,4.65) (197,4.63) (199,4.60) (200,4.59)}; \addlegendentry{adagrad}
+\addplot[green!45!black] coordinates {(1,19.68) (2,16.43) (3,12.34) (4,8.44) (5,6.29) (6,5.21) (7,4.43) (8,3.91) (9,3.57) (10,3.37) (11,3.22) (12,3.10) (13,3.00) (14,2.92) (15,2.85) (16,2.79) (17,2.75) (18,2.70) (19,2.67) (20,2.64) (21,2.62) (22,2.60) (23,2.58) (24,2.56) (25,2.55) (26,2.53) (27,2.52) (28,2.51) (29,2.50) (30,2.49) (31,2.48) (33,2.47) (35,2.46) (37,2.45) (39,2.44) (41,2.43) (43,2.43) (45,2.42) (47,2.42) (49,2.41) (51,2.40) (53,2.40) (55,2.40) (57,2.39) (59,2.39) (61,2.38) (63,2.38) (65,2.37) (67,2.37) (69,2.36) (71,2.36) (73,2.35) (75,2.35) (77,2.34) (79,2.34) (81,2.34) (83,2.33) (85,2.33) (87,2.33) (89,2.33) (91,2.33) (93,2.32) (95,2.32) (97,2.32) (99,2.32) (101,2.32) (103,2.32) (105,2.32) (107,2.32) (109,2.32) (111,2.32) (113,2.32) (115,2.32) (117,2.31) (119,2.32) (121,2.31) (123,2.31) (125,2.31) (127,2.31) (129,2.31) (131,2.31) (133,2.31) (135,2.31) (137,2.31) (139,2.31) (141,2.32) (143,2.31) (145,2.32) (147,2.32) (149,2.31) (151,2.32) (153,2.32) (155,2.32) (157,2.32) (159,2.33) (161,2.33) (163,2.33) (165,2.33) (167,2.33) (169,2.33) (171,2.33) (173,2.33) (175,2.33) (177,2.33) (179,2.33) (181,2.34) (183,2.34) (185,2.34) (187,2.34) (189,2.35) (191,2.35) (193,2.35) (195,2.35) (197,2.35) (199,2.36) (200,2.36)}; \addlegendentry{rmsprop}
+\addplot[red!75!black,dashed] coordinates {(1,20.57) (2,17.93) (3,13.83) (4,8.83) (5,6.25) (6,5.22) (7,4.49) (8,4.08) (9,3.84) (10,3.67) (11,3.54) (12,3.44) (13,3.35) (14,3.27) (15,3.20) (16,3.13) (17,3.08) (18,3.03) (19,2.98) (20,2.94) (21,2.90) (22,2.87) (23,2.84) (24,2.81) (25,2.78) (26,2.76) (27,2.75) (28,2.73) (29,2.71) (30,2.70) (31,2.68) (33,2.66) (35,2.63) (37,2.61) (39,2.59) (41,2.58) (43,2.56) (45,2.55) (47,2.53) (49,2.52) (51,2.51) (53,2.50) (55,2.49) (57,2.48) (59,2.47) (61,2.46) (63,2.46) (65,2.45) (67,2.44) (69,2.43) (71,2.43) (73,2.42) (75,2.41) (77,2.41) (79,2.40) (81,2.40) (83,2.40) (85,2.39) (87,2.39) (89,2.38) (91,2.38) (93,2.37) (95,2.37) (97,2.36) (99,2.36) (101,2.35) (103,2.34) (105,2.34) (107,2.33) (109,2.33) (111,2.32) (113,2.32) (115,2.31) (117,2.31) (119,2.30) (121,2.30) (123,2.30) (125,2.30) (127,2.30) (129,2.29) (131,2.29) (133,2.29) (135,2.29) (137,2.29) (139,2.29) (141,2.28) (143,2.29) (145,2.28) (147,2.28) (149,2.28) (151,2.28) (153,2.28) (155,2.28) (157,2.28) (159,2.28) (161,2.28) (163,2.28) (165,2.29) (167,2.28) (169,2.29) (171,2.29) (173,2.29) (175,2.29) (177,2.29) (179,2.29) (181,2.29) (183,2.29) (185,2.29) (187,2.29) (189,2.30) (191,2.30) (193,2.30) (195,2.30) (197,2.30) (199,2.30) (200,2.30)}; \addlegendentry{adam}
+\end{axis}
+\end{tikzpicture}
+\end{minipage}
+
+{\small\textit{Figure 2 -- MAE de validation par epoch dans notre exécution (\code{results.json}, clés
+\code{boston\_avg\_mae\_history} et \code{optimizers\_avg\_mae\_history} ; une partie des points est tracée).}}
+\end{figure}
+
+\sect{15}{Modèle final}
+\question{10}{Modèle final sur tout le train (epoch optimale, \code{batch\_size=16}) ; MSE et MAE de test.}
+\begin{lstlisting}
+model = build_model()
+model.fit(x_train, y_train, epochs=best_epoch, batch_size=16, verbose=0)         # best_epoch = 35
+test_mse, test_mae = model.evaluate(x_test, y_test, verbose=0)
+\end{lstlisting}
+\begin{resultat}
+Dans notre exécution : MSE de test $=20{,}932$ ; MAE de test $=3{,}143$, soit environ $3\,143$~\$ d'erreur moyenne par maison.
+\end{resultat}
+\expl On réentraîne sur les 404 exemples : le nombre d'epochs est choisi, autant utiliser toutes les données ; le test ne
+sert qu'ici, une seule fois (\renvoi{C3.6}{C3:split}). La MAE de test ($3{,}143$) dépasse nettement la MAE de validation
+croisée ($2{,}392$).
+\begin{itemize}
+  \item \textbf{La taille de batch a changé.} L'epoch 35 a été choisie avec \code{batch\_size=1} : 303 mises à jour par
+        epoch, $35\times303=10\,605$ en tout. Avec \code{batch\_size=16}, le modèle final en fait $\lceil404/16\rceil=26$ par
+        epoch, soit $35\times26=910$ : environ 12 fois moins. Il est très probablement sous-entraîné ; en partie 3, avec un
+        batch de 16, le même optimiseur a d'ailleurs son minimum lissé à l'epoch 140. Un nombre d'epochs optimal n'a de
+        sens qu'à hyperparamètres égaux.
+  \item Le jeu de test est petit (102 maisons) : sa MAE est elle-même une estimation bruitée. Et le score de validation
+        retenu est un minimum choisi sur une courbe : il est un peu optimiste.
+\end{itemize}
+
+\sect{16}{Synthèse}
+\question{11}{Compléter le tableau des techniques de régularisation.}
+Tableau de l'énoncé (\renvoi{C3.23}{C3:synthese-lab}) :
+\begin{center}\footnotesize
+\begin{tabular}{@{}lll@{}}
+\toprule
+Technique & Principe & Quand l'utiliser\\
+\midrule
+Réduire la taille du modèle & Moins de paramètres $\Rightarrow$ moins de mémorisation & En premier, en cas d'overfitting\\
+Régularisation L1 & Pénalise $|w|$, crée de la sparsité & Sélection de variables\\
+Régularisation L2 & Pénalise $w^2$, garde les poids petits & Technique par défaut\\
+Dropout & Désactive des neurones au hasard & Très efficace pour les couches denses\\
+Data augmentation & Crée des variantes des exemples & Données peu diverses\\
+Early stopping & Arrête l'entraînement avant l'overfitting & Toujours recommandé en pratique\\
+K-fold cross-validation & Évaluation robuste sur peu de données & Petits jeux de données\\
+Plus de données & \multicolumn{2}{l}{La meilleure régularisation, quand c'est possible}\\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{Commentaire.} Les quatre premières techniques limitent la capacité effective : par la taille, par une pénalité sur
+les poids, ou par du bruit injecté à l'entraînement. L'augmentation agit sur les données, l'early stopping sur la durée de
+l'entraînement. Elles se combinent, et chacune a un hyperparamètre à régler sur la validation (résultats du TP : tableau
+de la question 23 de la partie 1).
+% À VÉRIFIER : énoncé p. 6, Q11 : le tableau « regularization techniques » contient la ligne « K-Fold Cross Validation ».
+\emph{Remarque sur l'énoncé} : le K-fold n'est pas une régularisation au sens du cours (\renvoi{C3.10}{C3:regularisation}).
+Il ne modifie pas l'apprentissage, il rend l'\emph{évaluation} fiable, ce qui permet de bien régler les autres techniques.
+
+% =====================================================================
+\partie{Partie 3 -- Comparaison des algorithmes d'optimisation}
+
+\sect{17--19}{Données, modèle paramétré par l'optimiseur, validation croisée générique}
+\question{1--4}{Données normalisées comme en partie 2 ; \code{build\_model(input\_dim, optimizer)} ;
+\code{run\_kfold\_for\_optimizer}, lancée pour \code{sgd}, \code{adagrad}, \code{rmsprop} et \code{adam}.}
+\code{build\_model(input\_dim, optimizer="adam")} reprend la fonction de la partie 2 (question 3) et la remplace. Deux
+changements : l'entrée \code{keras.Input(shape=(input\_dim,))} et, dans \code{compile}, l'argument \code{optimizer=optimizer}.
+\begin{lstlisting}
+def run_kfold_for_optimizer(optimizer_name, x_train, y_train, k=4, num_epochs=200, batch_size=16):
+    n_val = len(x_train) // k
+    scores, histories = [], []
+    for i in range(k):
+        tr_x, tr_y, val_x, val_y = get_fold(i, x_train, y_train, n_val)
+        model = build_model(x_train.shape[1], optimizer_name)         # modèle et optimiseur neufs
+        h = model.fit(tr_x, tr_y, validation_data=(val_x, val_y),
+                      epochs=num_epochs, batch_size=batch_size, verbose=0)
+        histories.append(h.history["val_mae"])
+        scores.append(model.evaluate(val_x, val_y, verbose=0)[1])
+    histories = np.array(histories, dtype="float64")
+    histories[~np.isfinite(histories)] = np.nan             # un entraînement qui diverge donne nan
+    return {"optimizer": optimizer_name, "fold_scores": scores,
+            "avg_mae_history": np.nanmean(histories, axis=0).tolist()}
+opt_results = {name: run_kfold_for_optimizer(name, x_train, y_train)
+               for name in ["sgd", "adagrad", "rmsprop", "adam"]}
+\end{lstlisting}
+Même réseau de $5\,121$ paramètres : seul l'optimiseur change. Passé sous forme de chaîne, il prend les réglages par défaut
+de Keras : $\eta=0{,}01$ pour \code{sgd}, sans momentum ; $\eta=0{,}001$ pour les trois autres. Avec un batch de 16, chaque
+epoch fait $\lceil303/16\rceil=19$ mises à jour ($3\,800$ en 200 epochs), pour $4\times4=16$ entraînements.
+\code{np.nanmean} moyenne les folds qui n'ont pas divergé (sinon la moyenne vaudrait \code{nan}).
+
+\sect{20}{Comparaison des optimiseurs}
+\question{5--7}{MAE par fold, moyenne, écart-type ; courbes brutes et lissées ; epoch optimale.}
+\begin{lstlisting}
+for name, r in opt_results.items():
+    s = np.array(r["fold_scores"])                          # puis np.nanmean(s), np.nanstd(s)
+    sm = smooth_curve(r["avg_mae_history"][10:])
+    r["best_epoch"], r["smooth_mae"] = int(np.argmin(sm)) + 11, float(np.min(sm))
+\end{lstlisting}
+\obs Dans notre exécution (figure~2, à droite ; colonnes « Test » : question 8) :
+\begin{center}\small\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}lclccccc@{}}
+\toprule
+ & & \multicolumn{2}{c}{Validation croisée, à l'epoch 200} & \multicolumn{2}{c}{Courbe lissée} & \multicolumn{2}{c}{Test}\\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}\cmidrule(l){7-8}
+Optimiseur & $\eta$ & MAE des 4 folds & moyenne $\pm$ écart-type & epoch & MAE & MSE & MAE\\
+\midrule
+\code{sgd} & $0{,}01$ & $1{,}929$ ; $2{,}304$ ; \code{nan} ; $3{,}206$ & $2{,}480\pm0{,}536$ (3 folds) & 99 & $2{,}246$ & $25{,}263$ & $3{,}838$\\
+\code{adagrad} & $0{,}001$ & $4{,}395$ ; $3{,}645$ ; $4{,}626$ ; $5{,}697$ & $4{,}591\pm0{,}734$ & 200 & $4{,}706$ & $35{,}446$ & $4{,}551$\\
+\code{rmsprop} & $0{,}001$ & $2{,}112$ ; $2{,}497$ ; $2{,}365$ ; $2{,}454$ & $2{,}357\pm0{,}149$ & 140 & $2{,}313$ & $17{,}616$ & $2{,}980$\\
+\code{adam} & $0{,}001$ & $1{,}978$ ; $2{,}322$ ; $2{,}501$ ; $2{,}388$ & $2{,}297\pm0{,}195$ & 164 & $2{,}283$ & $15{,}515$ & $2{,}557$\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\sect{21}{Modèle final et classement}
+\question{8--9}{Un modèle final par optimiseur ; MSE et MAE de test ; classement et commentaire.}
+\begin{lstlisting}
+for name, r in opt_results.items():
+    keras.utils.set_random_seed(42)                         # même initialisation pour les quatre
+    m = build_model(x_train.shape[1], name)
+    m.fit(x_train, y_train, epochs=r["best_epoch"], batch_size=16, verbose=0)
+    r["test_mse"], r["test_mae"] = m.evaluate(x_test, y_test, verbose=0)
+\end{lstlisting}
+\begin{resultat}
+Classement dans notre exécution (MAE de test) : 1.~Adam ($2{,}557$) ; 2.~RMSprop ($2{,}980$) ; 3.~SGD ($3{,}838$) ;
+4.~Adagrad ($4{,}551$). Convergence la plus rapide : SGD sur les toutes premières epochs, mais sans fiabilité ; RMSprop et
+Adam sont rapides \emph{et} stables. Meilleure généralisation : Adam, meilleur aussi en validation croisée ($2{,}297$).
+\end{resultat}
+\begin{itemize}
+  \item \textbf{SGD : rapide, mais il diverge sur un fold.} Sa courbe descend le plus vite au début (MAE sous 3 dès l'epoch
+        12), avec des à-coups, et sur un fold la perte devient \code{nan} : sa moyenne ne porte que sur 3 folds. SGD
+        applique $\theta\gets\theta-\eta\nabla_\theta\Lc$ avec le même pas fixe pour tous les paramètres
+        (\renvoi{C3.24}{C3:minibatch}). Le gradient de la MSE est proportionnel à l'erreur $\yhat-y$, et les prix valent une
+        vingtaine d'unités : au début, les gradients sont grands. Si un pas est trop long, l'erreur augmente, donc le
+        gradient suivant aussi, et la perte explose. C'est le cas « $\eta$ trop grand » du cours
+        (\renvoi{C3.25}{C3:difficultes}) ; il dépend du fold et de l'initialisation.
+  \item \textbf{RMSprop et Adam : rapides et stables.} Ils descendent régulièrement (MAE sous 3 aux epochs 14 et 19), puis
+        se stabilisent vers $2{,}3$. Ils divisent le pas de chaque paramètre par la racine d'une moyenne mobile des carrés
+        de ses gradients (\renvoi{C3.28}{C3:rmsprop}, \renvoi{C3.29}{C3:adam}) : un grand gradient est divisé par un grand
+        nombre, le pas reste de l'ordre de $\eta$. Adam ajoute le momentum, qui lisse la trajectoire.
+  \item \textbf{Adagrad : lent ici.} MAE de $21{,}75$ à l'epoch 1, $7{,}03$ à l'epoch 100, $4{,}59$ à l'epoch 200 ; son
+        minimum est à la dernière epoch : ce n'est pas un optimum, c'est un entraînement inachevé. Adagrad divise le pas par
+        la racine de la \emph{somme} de tous les carrés de gradients passés (\renvoi{C3.27}{C3:adagrad}). Cette somme ne
+        fait que croître, et les grands gradients du début y restent : le pas effectif, de l'ordre de $\eta=0{,}001$ au
+        premier pas, diminue sans cesse. Le modèle prédit presque 0 au départ (prix moyen : $22{,}4$) et remonte très
+        lentement : il est sous-entraîné, pas en overfitting. Son point fort, les données creuses, ne joue pas ici.
+\end{itemize}
+% À VÉRIFIER : énoncé p. 7-8 : optimiseurs passés par leur nom (réglages par défaut de Keras, learning rates différents :
+% vérifié avec keras.optimizers.get) ; Q9 classe sur la MAE de test ; rien n'est dit du cas où un entraînement diverge.
+\begin{alerte}
+\begin{itemize}
+  \item La comparaison porte sur les \textbf{réglages par défaut de Keras}, pas sur les algorithmes à réglage égal : SGD part
+        avec un learning rate dix fois plus grand que les autres, sans momentum. Le cours demande de toujours régler $\eta$
+        (\renvoi{C3.31}{C3:optimiseurs}), et aucun optimiseur n'est le meilleur partout (\emph{No Free Lunch},
+        \renvoi{C3.5}{C3:occam-nfl}).
+  \item L'énoncé ne prévoit pas qu'un entraînement diverge. Ici les \code{nan} sont écartés des moyennes, ce qui avantage
+        \code{sgd} dans le tableau : il faut le dire. Et la question 9 classe sur le jeu de test : choisir un optimiseur
+        ainsi reviendrait à régler un hyperparamètre sur le test (\renvoi{C3.6}{C3:split}) ; le choix se fait sur la
+        validation croisée, qui donne ici le même gagnant.
+\end{itemize}
+\end{alerte}
+
+% =====================================================================
+\partie{Réponses aux questions de cours de la fiche de rappels}
+
+{\small Même ordre que dans \code{td/Lab3\_regularisation.pdf} ; valeurs de notre exécution.
+\begin{enumerate}[leftmargin=*,itemsep=1pt]
+  \item \textbf{Encodage d'une critique.} Avant : une liste d'entiers de longueur variable (rang de chaque mot par
+        fréquence). Après : un vecteur binaire de taille $10\,000$ (multi-hot, sac de mots), dont la composante $j$ vaut 1 si
+        le mot $j$ apparaît ; on perd l'ordre des mots et leur nombre d'occurrences.
+  \item \textbf{Paramètres.} $(10\,000+1)\times16+(16+1)\times16+(16+1)\times1=160\,016+272+17=160\,305$, presque tous
+        ($99{,}8$~\%) dans la première couche, à cause des $10\,000$ entrées.
+  \item \textbf{Overfitting et taille.} La perte d'entraînement baisse toujours alors que la perte de validation, après un
+        minimum, remonte. Un modèle plus gros a plus de capacité : il mémorise plus vite le jeu d'entraînement, bruit
+        compris, donc son minimum arrive plus tôt et la remontée est plus forte.
+  \item \textbf{L2 à paramètres égaux.} La pénalité fait payer les grands poids : même capacité de représentation, capacité
+        effective plus faible, donc moins d'overfitting. Son minimum est plus haut parce que la \code{val\_loss} de Keras
+        contient la pénalité ; l'accuracy de validation est équivalente ($0{,}8870$ contre $0{,}8836$).
+  \item \textbf{L1 et L2.} L2 rétrécit chaque poids proportionnellement à sa valeur (gradient $\lambda\theta$) : poids
+        petits, non nuls. L1 pousse vers zéro avec une intensité constante (gradient $\lambda\sign(\theta)$) : les petits
+        poids finissent à zéro, le modèle est sparse (sélection de variables).
+  \item \textbf{Dropout.} À l'entraînement, chaque sortie des couches cachées est mise à zéro avec probabilité $0{,}5$
+        (nouveau masque à chaque passe avant) et les autres sont multipliées par 2 ; au test, il est inactif. Le réseau ne
+        peut plus compter sur un neurone particulier (moins de co-adaptation) et agit comme une moyenne de sous-réseaux.
+  \item \textbf{Perte d'entraînement au-dessus de la perte de validation.} La première est calculée avec le dropout actif,
+        sur un réseau privé de la moitié de ses unités cachées, la seconde sur le réseau entier. De plus la première est
+        moyennée sur l'epoch, pendant que les poids s'améliorent ; la seconde est mesurée à la fin.
+  \item \textbf{Augmentation de texte.} Le vecteur multi-hot ne dépend que de l'ensemble des mots présents : une permutation
+        donne le même vecteur, donc aucun exemple nouveau. Le TP supprime des mots et en remplace par \code{<UNK>}
+        (probabilité $0{,}10$ chacune), sur le train seulement.
+  \item \textbf{\code{EarlyStopping}.} \code{patience=3} : arrêt après trois epochs consécutives sans amélioration de la
+        \code{val\_loss} (une remontée passagère est tolérée). \code{restore\_best\_weights=True} : on recharge les poids de
+        la meilleure epoch au lieu de garder ceux de la dernière, déjà en overfitting.
+  \item \textbf{Valider sur le test.} Le test doit servir une seule fois, pour l'évaluation finale. S'il sert à choisir
+        l'epoch d'arrêt, $\lambda$ ou l'architecture, le score annoncé est optimiste et il ne reste aucune estimation non
+        biaisée : il faut prélever la validation sur le train.
+  \item \textbf{Normalisation.} Centrées et réduites, des variables d'échelles très différentes pèsent de façon comparable
+        et la descente de gradient se passe mieux. On prend les statistiques du train parce que le test représente des
+        données inconnues à l'entraînement : sinon, fuite d'information.
+  \item \textbf{Régression.} Cible réelle non bornée : sortie sans activation. La MSE, différentiable, pénalise fortement
+        les grosses erreurs : bonne perte. La MAE est dans l'unité de la cible : $2{,}5$ signifie $2\,500$~\$ d'erreur moyenne.
+  \item \textbf{K-fold.} Avec 404 exemples, une validation unique serait petite et le score dépendrait du découpage. On coupe
+        le train en 4 blocs de 101 ; pour chaque bloc, un modèle neuf est entraîné sur les 303 autres exemples et évalué
+        sur ce bloc ; on donne la moyenne et l'écart-type des 4 scores.
+  \item \textbf{Lissage.} La MAE par epoch est bruitée, son minimum brut dépend du bruit ; la moyenne mobile
+        $s_i=0{,}9\,s_{i-1}+0{,}1\,p_i$ fait ressortir la tendance et donne un minimum plus fiable. Les dix premières epochs,
+        très hautes, écraseraient l'échelle et fausseraient le début de la courbe lissée.
+  \item \textbf{Optimiseurs.} RMSprop et Adam adaptent le pas de chaque paramètre : convergence rapide et sans à-coups,
+        meilleure MAE de test pour Adam ($2{,}557$). SGD, à pas fixe $\eta=0{,}01$, descend vite au début mais diverge sur un
+        fold : pas trop grand pour de grands gradients. Adagrad est lent : il divise le pas par la racine de la somme de
+        tous les carrés de gradients passés, donc son pas ne fait que diminuer.
+\end{enumerate}}
+
+\end{document}

@@ -1,0 +1,309 @@
+\documentclass[11pt,a4paper]{article}
+\input{../preambule.tex}
+% Encadré local pour les résultats : cadre noir sobre, comme sur une copie
+\newtcolorbox{resultat}{enhanced,breakable,sharp corners,boxrule=0.5pt,colback=white,colframe=black,left=4pt,right=4pt,top=2pt,bottom=2pt}
+% \question{numéro}{rappel bref de la question}
+\newcommand{\question}[2]{\par\medskip\noindent\textbf{\ifx\relax#1\relax Question.\else Question~#1.\fi}~\textit{#2}\par\smallskip}
+% \qcm{numéro}{question}{lettre}{réponse} puis la justification
+\newcommand{\qcm}[4]{\par\medskip\noindent\textbf{#1.}~\textit{#2}\par\nopagebreak\noindent\textbf{Réponse #3 :} #4\par}
+% Schémas de réseaux
+\tikzset{neur/.style={circle,draw,minimum size=1.3cm,inner sep=1pt,font=\small,align=center},
+  fl/.style={-{Stealth[length=2mm]},semithick},
+  pd/.style={font=\scriptsize,inner sep=1.5pt,fill=white},
+  dl/.style={font=\scriptsize,text=red!60!black},
+  act/.style={font=\scriptsize\itshape,text=black!60}}
+\begin{document}
+\fiche{EX26}{Corrigé -- Examen 2025--2026}{Neural Networks and Deep Learning, 1 h 30}
+
+\textit{Énoncé : \code{exercices/EXAM\_2025-2026\_NNDL.pdf} (1 h 30, calculatrice autorisée, sans document). À lire après avoir
+cherché. Les renvois de la forme « C2.6 » désignent l'énoncé n°6 de la fiche de cours C2. Correspondance des notations :
+l'énoncé écrit $X$ pour l'activation (notée $a$ dans les fiches), $\Delta$ pour $\delta=\partial L/\partial z$, $g$ pour la
+fonction d'activation $\sigma$ et $w_0$ pour le biais.}
+
+% =====================================================================
+\begin{exo}[Questions de cours (8 points, 16 QCM)]
+
+L'examen de cette année n'a pas de QCM : chaque question est traitée comme une question ouverte, avec la réponse attendue puis
+une justification courte.
+
+\qcm{1}{Que calcule un neurone d'un réseau feedforward ?}{B}{une somme pondérée de ses entrées, suivie d'une fonction d'activation.}
+Le neurone calcule $z=w\T x+b$ puis $a=\sigma(z)$ (\renvoi{C1.1}{C1:neurone}). Il ne tire rien au hasard, ne prend pas un maximum et ne calcule
+aucune dérivée : les dérivées sont l'affaire de la rétropropagation.
+
+\qcm{2}{Nombre de paramètres d'une couche Dense à $n_{in}$ entrées et $n_{out}$ sorties.}{B}{$n_{in}\,n_{out}+n_{out}$.}
+Chaque neurone de sortie a un poids par entrée, soit $n_{in}\,n_{out}$ poids, plus un biais par neurone, soit $n_{out}$ biais
+(\renvoi{C1.21}{C1:params}). La proposition D, $n_{in}(n_{out}+1)=n_{in}n_{out}+n_{in}$, compte un biais par entrée : elle est fausse.
+
+\qcm{3}{Que contient une couche Flatten de Keras ?}{B}{aucun paramètre entraînable.}
+Flatten ne fait que réarranger le tenseur d'entrée en un vecteur de taille égale au produit des dimensions (\renvoi{C1.21}{C1:params}). Elle
+n'apprend rien.
+
+\qcm{4}{Pourquoi utilise-t-on surtout ReLU ?}{B}{elle réduit le vanishing gradient mieux que la sigmoid.}
+La dérivée de la sigmoid vaut au plus $\frac14$ et tend vers 0 dès que $|z|$ est grand : multipliée de couche en couche, elle
+écrase le gradient. La dérivée de ReLU vaut $1$ pour $z>0$ (\renvoi{C1.12}{C1:vanishing}). ReLU n'empêche pas l'overfitting, sa sortie n'est pas
+bornée, et elle est plus rapide à calculer, pas plus lente.
+
+\qcm{5}{Pour quelle tâche la sigmoid est-elle la plus adaptée ?}{B}{la classification binaire.}
+La sigmoid envoie $z$ dans $]0,1[$ : la sortie se lit comme $\mathbb P(y=1\mid x)$. Pour plusieurs classes exclusives on prend
+softmax, pour une régression une sortie linéaire (\renvoi{C1.15}{C1:sortie}).
+
+\qcm{6}{Quelle activation pour la couche de sortie d'une régression dans Keras ?}{B}{\code{linear}.}
+La cible est un réel quelconque : la sortie ne doit pas être bornée. Softmax et sigmoid donnent des valeurs dans $]0,1[$, tanh
+dans $]-1,1[$ (\renvoi{C1.15}{C1:sortie}).
+
+\qcm{7}{Que réduit principalement le dropout ?}{B}{l'overfitting.}
+En désactivant au hasard des neurones à chaque itération d'entraînement, le dropout empêche les neurones de se co-adapter
+(\renvoi{C3.17}{C3:dropout}). C'est une technique de régularisation : elle ne corrige pas l'underfitting et ne touche ni à la taille du batch
+ni au learning rate.
+
+\qcm{8}{Que fait la data augmentation ?}{B}{elle augmente la diversité du jeu d'entraînement.}
+On applique aux exemples des transformations qui conservent leur label, $(x,y)\mapsto(T(x),y)$ : rotations, recadrages, bruit
+(\renvoi{C3.20}{C3:augmentation}). Le jeu d'entraînement est artificiellement agrandi, ce qui réduit l'overfitting.
+
+\qcm{9}{Quel optimiseur a un learning rate adaptatif par paramètre ?}{B}{Adam.}
+Adam divise le pas de chaque paramètre par la racine de la moyenne mobile de ses gradients au carré (\renvoi{C3.29}{C3:adam}). SGD, momentum
+et Nesterov utilisent le même learning rate pour tous les paramètres.
+
+\qcm{10}{Qu'utilise la descente de gradient mini-batch à chaque mise à jour ?}{C}{un sous-ensemble des données.}
+Le gradient est estimé sur un mini-batch $\Bc$ avec $1<|\Bc|<N$ (\renvoi{C3.24}{C3:minibatch}). Un seul exemple, c'est le SGD pur ; tout le
+jeu de données, c'est la descente de gradient batch. Les données de validation ne servent jamais aux mises à jour.
+
+\qcm{11}{Quel est le but principal de la rétropropagation ?}{B}{calculer les gradients de la perte par rapport aux paramètres.}
+La rétropropagation applique la règle de la chaîne de la sortie vers l'entrée pour obtenir $\nabla_\theta\Lc$ (\renvoi{C2.6}{C2:bp}). Elle
+ne met pas à jour les poids elle-même : c'est l'optimiseur qui utilise ces gradients.
+
+\qcm{12}{Configuration cohérente pour des classes mutuellement exclusives avec labels one-hot.}{C}{softmax + \code{categorical\_crossentropy} + labels one-hot.}
+Softmax donne une distribution de probabilité sur les classes. \code{categorical\_crossentropy} attend des labels one-hot ;
+\code{sparse\_categorical\_crossentropy} attend des labels entiers, ce qui écarte A (\renvoi{C1.15}{C1:sortie}). La sigmoid avec
+\code{binary\_crossentropy} traite chaque classe indépendamment (multi-label), et linéaire + MSE est une configuration de
+régression.
+
+\qcm{13}{L1 contre L2.}{B}{L1 favorise la sparsité ; L2 décourage les grands poids mais les garde non nuls.}
+Le gradient de la pénalité L1 est $\lambda\,\sign(\theta)$, d'amplitude $\lambda$ pour chaque poids non nul, quelle que soit sa taille : il pousse les petits poids jusqu'à exactement
+zéro. Celui de la pénalité L2 est $\lambda\theta$ : il rétrécit chaque poids en proportion de sa taille, sans l'annuler
+(\renvoi{C3.15}{C3:L1-L2}). La proposition A inverse les deux.
+
+\qcm{14}{Dans la rétropropagation standard, que vaut le terme d'erreur $\delta^{(l)}$ ?}{B}{$(W^{(l+1)})\T\delta^{(l+1)}\had f'(z^{(l)})$.}
+C'est la récurrence de la rétropropagation (\renvoi{C2.6}{C2:bp}) : on ramène le delta de la couche suivante par la transposée de la matrice
+de poids, puis on multiplie terme à terme par la dérivée de l'activation. Le delta dépend donc de la dérivée de l'activation et
+ne se limite pas à la dernière couche.
+
+\qcm{15}{Quel est un effet subtil correct du dropout ?}{A}{il revient à peu près à entraîner un ensemble de sous-réseaux.}
+Chaque masque tiré définit un sous-réseau différent, et tous partagent les mêmes poids ; au test, le réseau complet se comporte
+approximativement comme une moyenne de ces sous-réseaux (\renvoi{C3.19}{C3:dropout-interpretation}). Le dropout n'ajoute aucun terme à la perte, n'augmente pas la capacité et
+ne touche pas aux biais.
+
+\qcm{16}{En quoi Adam diffère-t-il du SGD simple ?}{B}{il utilise des moyennes mobiles des gradients et des gradients au carré pour adapter les pas.}
+Adam combine le momentum (moyenne mobile $m_t$ des gradients) et RMSProp (moyenne mobile $v_t$ des carrés), avec une correction
+de biais (\renvoi{C3.29}{C3:adam}). Il garde des hyperparamètres ($\eta$, $\beta_1$, $\beta_2$, $\varepsilon$) qu'il faut parfois régler.
+\end{exo}
+
+% =====================================================================
+\begin{exo}[Calcul du nombre de paramètres (4,5 points)]
+
+\begin{lstlisting}
+model = models.Sequential([
+    layers.Input(shape=(32, 32, 3)),
+    layers.Flatten(),
+    layers.Dense(32, activation="relu"),
+    layers.Dense(8, activation="relu"),
+    layers.Dense(10, activation="softmax")
+])
+\end{lstlisting}
+
+\question{}{Donner les formes de sortie, le nombre de paramètres de chaque couche et le total (9 entiers), chaque neurone ayant un biais.}
+
+\emph{Flatten.} La couche aplatit l'image $32\times32\times3$ en un vecteur de taille $32\times32\times3=3072$. Elle n'a aucun
+paramètre (\renvoi{C1.21}{C1:params}).
+
+\emph{Couches Dense.} Une couche Dense à $n_{in}$ entrées et $n_{out}$ neurones a $n_{in}\,n_{out}$ poids et $n_{out}$ biais
+(\renvoi{C1.21}{C1:params}) :
+\begin{align*}
+\text{\code{dense\_24}}&:\quad3072\times32+32=98\,304+32=98\,336,\\
+\text{\code{dense\_25}}&:\quad32\times8+8=264,\\
+\text{\code{dense\_26}}&:\quad8\times10+10=90.
+\end{align*}
+
+\emph{Total.} $0+98\,336+264+90=98\,690$ paramètres, tous entraînables.
+
+\begin{resultat}
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Couche & Output Shape & Param \#\\\midrule
+\code{flatten\_2 (Flatten)} & \code{(None, \textbf{3072})} & \textbf{0}\\
+\code{dense\_24 (Dense)} & \code{(None, \textbf{32})} & \textbf{98\,336}\\
+\code{dense\_25 (Dense)} & \code{(None, \textbf{8})} & \textbf{264}\\
+\code{dense\_26 (Dense)} & \code{(None, \textbf{10})} & \textbf{90}\\\midrule
+Trainable params & & \textbf{98\,690}\\\bottomrule
+\end{tabular}
+\end{center}
+\end{resultat}
+La première couche Dense porte à elle seule $99{,}6\,\%$ des paramètres : c'est le coût d'une image aplatie, et la raison
+d'être des couches de convolution (\renvoi{C4.1}{C4:cout-dense}).
+\end{exo}
+
+% =====================================================================
+\begin{exo}[Propagation avant et rétropropagation (7,5 points)]
+
+\begin{alerte}
+\begin{itemize}
+  \item \textbf{Entrées.} Le texte écrit $x=(-2,1)$, mais le schéma place $X=1$ sur le neurone d'entrée du haut et $X=-2$ sur
+  celui du bas. C'est le schéma qu'il faut suivre : lui seul redonne l'activation $X=0{,}98$ imprimée sur le neurone du bas de la
+  première couche ($z=2\times1+(-1)\times(-2)=4$, $\sigma(4)=0{,}982$). Avec l'autre ordre on trouverait $\sigma(-5)=0{,}007$.
+  % À VÉRIFIER : incohérence entre le texte x = (-2, 1) et le schéma (X = 1 en haut, X = -2 en bas).
+  \item \textbf{Poids.} Depuis l'entrée du haut : $W_1=1$ (vers le haut) et $W_2=2$ (vers le bas). Depuis l'entrée du bas :
+  $W_3=0$ (vers le haut) et $W_4=-1$ (vers le bas). Depuis le neurone du haut de la couche 1 : $W_5=-2$ (vers le haut) et
+  $W_6=3$ (vers le bas). Depuis celui du bas : $W_7=0$ (vers le haut) et $W_8=2$ (vers le bas). Vers la sortie : $W_9=0{,}5$
+  (depuis le haut) et $W_{10}=-0{,}5$ (depuis le bas).
+  \item Pas de biais. Les valeurs déjà imprimées ($X=0{,}98$, $X=0$ en sortie, $\Delta=0$ sur le neurone du bas de la couche 2)
+  servent de contrôle.
+\end{itemize}
+\end{alerte}
+
+\textbf{Notations.} On numérote les neurones de haut en bas. $X^{(0)}_1=1$, $X^{(0)}_2=-2$ sont les entrées ;
+$z^{(\ell)}_j$ et $X^{(\ell)}_j=g(z^{(\ell)}_j)$ la pré-activation et l'activation du neurone $j$ de la couche $\ell$ ;
+$W^{(\ell)}_{jk}$ le poids de la flèche qui va du neurone $j$ de la couche $\ell-1$ au neurone $k$ de la couche $\ell$ ; $\yhat=X^{(3)}$ ;
+$y=1$.
+
+\question{1}{Calculer toutes les activations, la sortie $\yhat$ et la perte $L$.}
+
+Chaque neurone calcule $z=\sum_iw_i\,X_i^{\text{(prev)}}$ puis $X=g(z)$ (\renvoi{C2.3}{C2:forward}).
+
+\emph{Couche 1 (sigmoid, $g(z)=\frac1{1+e^{-z}}$).}
+\begin{align*}
+z^{(1)}_1&=W_1\times1+W_3\times(-2)=1\times1+0\times(-2)=1, & X^{(1)}_1&=\sigma(1)=0{,}7311,\\
+z^{(1)}_2&=W_2\times1+W_4\times(-2)=2\times1+(-1)\times(-2)=4, & X^{(1)}_2&=\sigma(4)=0{,}9820.
+\end{align*}
+On retrouve la valeur $0{,}98$ donnée sur le schéma.
+
+\emph{Couche 2 (tanh).}
+\begin{align*}
+z^{(2)}_1&=W_5\,X^{(1)}_1+W_7\,X^{(1)}_2=(-2)\times0{,}7311+0\times0{,}9820=-1{,}4621, & X^{(2)}_1&=\tanh(-1{,}4621)=-0{,}8981,\\
+z^{(2)}_2&=W_6\,X^{(1)}_1+W_8\,X^{(1)}_2=3\times0{,}7311+2\times0{,}9820=4{,}1572, & X^{(2)}_2&=\tanh(4{,}1572)=0{,}9995.
+\end{align*}
+
+\emph{Sortie (ReLU, $g(z)=\max(0,z)$).}
+\begin{align*}
+z^{(3)}&=W_9\,X^{(2)}_1+W_{10}\,X^{(2)}_2=0{,}5\times(-0{,}8981)+(-0{,}5)\times0{,}9995=-0{,}9488,\\
+\yhat&=\relu(-0{,}9488)=0.
+\end{align*}
+On retrouve la valeur $X=0$ donnée sur le schéma.
+
+\emph{Perte.} $L=\frac12(\yhat-y)^2=\frac12(0-1)^2=0{,}5$.
+
+\begin{resultat}
+$X^{(1)}_1=0{,}7311$, $X^{(1)}_2=0{,}9820$ ; \quad $X^{(2)}_1=-0{,}8981$, $X^{(2)}_2=0{,}9995$ ; \quad $\yhat=0$ ; \quad $L=0{,}5$.
+\end{resultat}
+
+\question{2}{Démontrer les expressions des termes d'erreur $\Delta=\partial L/\partial z$.}
+
+\emph{Neurone de sortie (ReLU).} Montrons que $\Delta^{(3)}=(\yhat-y)\,\1_{\{z^{(3)}>0\}}$.
+
+La perte dépend de $z^{(3)}$ à travers $\yhat=\relu(z^{(3)})$ seulement. Par la règle de la chaîne,
+\[\Delta^{(3)}=\dpart{L}{z^{(3)}}=\dpart{L}{\yhat}\cdot\dpart{\yhat}{z^{(3)}}.\]
+Or $L=\frac12(\yhat-y)^2$, donc $\dpart{L}{\yhat}=\yhat-y$. De plus $\relu(z)=\max(0,z)$ a pour dérivée $1$ si $z>0$ et $0$ si
+$z<0$. Elle n'est pas dérivable en $z=0$ (dérivée à gauche $0$, à droite $1$) : on y convient de la valeur $0$, ce qui donne
+$\relu'(z)=\1_{\{z>0\}}$, l'indicatrice de l'énoncé. D'où
+\begin{resultat}
+\[\Delta^{(3)}=(\yhat-y)\,\1_{\{z^{(3)}>0\}}.\]
+\end{resultat}
+
+\emph{Deuxième couche cachée (tanh).} Montrons que $\Delta^{(2)}_j=\Bigl(\sum_k\Delta^{(3)}_k\,W^{(3)}_{jk}\Bigr)\bigl(1-(X^{(2)}_j)^2\bigr)$.
+
+La perte ne dépend de $z^{(2)}_j$ qu'à travers l'activation $X^{(2)}_j=\tanh(z^{(2)}_j)$, et cette activation n'intervient que
+dans les pré-activations $z^{(3)}_k=\sum_iW^{(3)}_{ik}X^{(2)}_i$ de la couche suivante. Par la règle de la chaîne,
+\begin{align*}
+\Delta^{(2)}_j=\dpart{L}{z^{(2)}_j}
+&=\sum_k\dpart{L}{z^{(3)}_k}\cdot\dpart{z^{(3)}_k}{X^{(2)}_j}\cdot\dpart{X^{(2)}_j}{z^{(2)}_j}.
+\end{align*}
+Les trois facteurs valent :
+\begin{itemize}
+  \item $\dpart{L}{z^{(3)}_k}=\Delta^{(3)}_k$, par définition ;
+  \item $\dpart{z^{(3)}_k}{X^{(2)}_j}=W^{(3)}_{jk}$, car $z^{(3)}_k$ est linéaire en $X^{(2)}_j$ avec le coefficient $W^{(3)}_{jk}$ ;
+  \item $\dpart{X^{(2)}_j}{z^{(2)}_j}=\tanh'(z^{(2)}_j)=1-\tanh^2(z^{(2)}_j)=1-(X^{(2)}_j)^2$. En effet $\tanh=\dfrac{\sinh}{\cosh}$,
+  donc $\tanh'=\dfrac{\cosh^2-\sinh^2}{\cosh^2}=1-\tanh^2$.
+\end{itemize}
+Le dernier facteur ne dépend pas de $k$ : il sort de la somme.
+\begin{resultat}
+\[\Delta^{(2)}_j=\Bigl(\sum_k\Delta^{(3)}_k\,W^{(3)}_{jk}\Bigr)\bigl(1-(X^{(2)}_j)^2\bigr).\]
+\end{resultat}
+Ici la couche 3 n'a qu'un neurone : la somme se réduit à $\Delta^{(3)}\,W_9$ pour $j=1$ et à $\Delta^{(3)}\,W_{10}$ pour $j=2$.
+Avec cette convention, $W^{(3)}_{jk}$ est le coefficient $(k,j)$ de la matrice de poids des slides : c'est la forme scalaire de
+$(W^{(l+1)})\T\delta^{(l+1)}\had f'(z^{(l)})$ (QCM 14).
+
+\emph{Première couche cachée (sigmoid).} Montrons que $\Delta^{(1)}_j=\Bigl(\sum_k\Delta^{(2)}_k\,W^{(2)}_{jk}\Bigr)X^{(1)}_j\bigl(1-X^{(1)}_j\bigr)$.
+
+Le raisonnement est le même, une couche plus tôt. La perte ne dépend de $z^{(1)}_j$ qu'à travers $X^{(1)}_j=\sigma(z^{(1)}_j)$,
+qui intervient dans $z^{(2)}_k=\sum_iW^{(2)}_{ik}X^{(1)}_i$ pour $k=1,2$ :
+\[\Delta^{(1)}_j=\sum_k\dpart{L}{z^{(2)}_k}\cdot\dpart{z^{(2)}_k}{X^{(1)}_j}\cdot\dpart{X^{(1)}_j}{z^{(1)}_j}
+=\sum_k\Delta^{(2)}_k\,W^{(2)}_{jk}\,\sigma'(z^{(1)}_j).\]
+Il reste à calculer la dérivée de la sigmoid :
+\[\sigma'(z)=\frac{e^{-z}}{(1+e^{-z})^2}=\frac1{1+e^{-z}}\cdot\frac{e^{-z}}{1+e^{-z}}=\sigma(z)\bigl(1-\sigma(z)\bigr),\]
+donc $\sigma'(z^{(1)}_j)=X^{(1)}_j(1-X^{(1)}_j)$.
+\begin{resultat}
+\[\Delta^{(1)}_j=\Bigl(\sum_k\Delta^{(2)}_k\,W^{(2)}_{jk}\Bigr)X^{(1)}_j\bigl(1-X^{(1)}_j\bigr).\]
+\end{resultat}
+
+\question{3}{Calculer toutes les valeurs numériques des $\Delta$.}
+
+\emph{Sortie.} On a $z^{(3)}=-0{,}9488\le0$, donc $\1_{\{z^{(3)}>0\}}=0$ :
+\[\Delta^{(3)}=(\yhat-y)\times0=(0-1)\times0=0.\]
+
+\emph{Couche 2.}
+\begin{align*}
+\Delta^{(2)}_1&=\Delta^{(3)}\,W_9\,\bigl(1-(X^{(2)}_1)^2\bigr)=0\times0{,}5\times\bigl(1-(-0{,}8981)^2\bigr)=0,\\
+\Delta^{(2)}_2&=\Delta^{(3)}\,W_{10}\,\bigl(1-(X^{(2)}_2)^2\bigr)=0\times(-0{,}5)\times(1-0{,}9995^2)=0.
+\end{align*}
+On retrouve le $\Delta=0$ imprimé sur le neurone du bas de la couche 2.
+
+\emph{Couche 1.}
+\begin{align*}
+\Delta^{(1)}_1&=\bigl(\Delta^{(2)}_1W_5+\Delta^{(2)}_2W_6\bigr)X^{(1)}_1(1-X^{(1)}_1)=\bigl(0\times(-2)+0\times3\bigr)\times0{,}1966=0,\\
+\Delta^{(1)}_2&=\bigl(\Delta^{(2)}_1W_7+\Delta^{(2)}_2W_8\bigr)X^{(1)}_2(1-X^{(1)}_2)=\bigl(0\times0+0\times2\bigr)\times0{,}0177=0.
+\end{align*}
+
+\begin{resultat}
+$\Delta^{(3)}=0$ ; \quad $\Delta^{(2)}_1=\Delta^{(2)}_2=0$ ; \quad $\Delta^{(1)}_1=\Delta^{(1)}_2=0$ ; \quad $L=0{,}5$.
+\end{resultat}
+
+\begin{center}
+\begin{tikzpicture}[x=3.2cm,y=2.1cm]
+  \node[neur] (x1) at (0,1) {$X=1$};
+  \node[neur] (x2) at (0,0) {$X=-2$};
+  \node[neur] (a1) at (1,1) {$0{,}7311$};
+  \node[neur] (a2) at (1,0) {$0{,}9820$};
+  \node[neur] (b1) at (2,1) {$-0{,}8981$};
+  \node[neur] (b2) at (2,0) {$0{,}9995$};
+  \node[neur] (o)  at (3,0.5) {$X=0$};
+  \draw[fl] (x1)--node[pd,pos=0.5,above]{$W_1=1$}(a1);
+  \draw[fl] (x1)--node[pd,pos=0.22]{$W_2=2$}(a2);
+  \draw[fl] (x2)--node[pd,pos=0.22]{$W_3=0$}(a1);
+  \draw[fl] (x2)--node[pd,pos=0.5,below]{$W_4=-1$}(a2);
+  \draw[fl] (a1)--node[pd,pos=0.5,above]{$W_5=-2$}(b1);
+  \draw[fl] (a1)--node[pd,pos=0.22]{$W_6=3$}(b2);
+  \draw[fl] (a2)--node[pd,pos=0.22]{$W_7=0$}(b1);
+  \draw[fl] (a2)--node[pd,pos=0.5,below]{$W_8=2$}(b2);
+  \draw[fl] (b1)--node[pd,pos=0.5,above]{$W_9=0{,}5$}(o);
+  \draw[fl] (b2)--node[pd,pos=0.5,below]{$W_{10}=-0{,}5$}(o);
+  \node[dl,above=1pt of a1] {$\Delta=0$};
+  \node[dl,below=1pt of a2] {$\Delta=0$};
+  \node[dl,above=1pt of b1] {$\Delta=0$};
+  \node[dl,below=1pt of b2] {$\Delta=0$};
+  \node[dl,above=1pt of o]  {$\Delta=0$};
+  \node[right=2pt of o,font=\small] {$L=0{,}5$};
+  \node[act] at (1,-0.72) {sigmoid};
+  \node[act] at (2,-0.72) {tanh};
+  \node[act] at (3,-0.72) {ReLU};
+\end{tikzpicture}
+
+{\small Schéma complété : activations dans les neurones, $\Delta$ en rouge.}
+\end{center}
+
+\emph{Interprétation.} Le neurone de sortie ReLU reçoit une pré-activation négative : sa sortie et sa dérivée sont nulles. Aucun
+gradient ne remonte, tous les $\Delta$ sont nuls, donc tous les gradients $\partial L/\partial w=\Delta\cdot X$ le sont aussi :
+pour cet exemple la descente de gradient ne modifierait aucun poids, alors que la perte ($0{,}5$) n'est pas nulle. C'est le
+phénomène du neurone ReLU « mort » (\renvoi{C2.13}{C2:relu-mort}).
+\end{exo}
+
+\end{document}

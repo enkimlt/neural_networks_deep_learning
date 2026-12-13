@@ -1,0 +1,468 @@
+\documentclass[11pt,a4paper]{article}
+\input{../preambule.tex}
+\geometry{landscape,margin=1.2cm,top=1.45cm,bottom=1.25cm,headheight=14pt,headsep=5pt,footskip=0.65cm}
+\usepackage{pgfplots}\pgfplotsset{compat=1.18}
+
+% ---------- Macros et réglages locaux à ce formulaire -------------
+\DeclarePairedDelimiter{\floor}{\lfloor}{\rfloor}          % partie entière inférieure (comme en C4)
+\DeclarePairedDelimiter{\ceil}{\lceil}{\rceil}             % partie entière supérieure (comme en C4)
+\newcommand{\norm}[1]{\lVert #1\rVert}                     % norme (comme en C3)
+\newcommand{\Ltr}{\Lc_{\mathrm{train}}}                    % perte d'entraînement (comme en C3)
+\newcommand{\Lval}{\Lc_{\mathrm{val}}}                     % perte de validation (comme en C3)
+\newcommand{\str}[1]{\textquotesingle#1\textquotesingle}   % chaîne Python dans \code (comme en C4)
+\newcommand{\nin}{n_{\mathrm{in}}}
+\newcommand{\nout}{n_{\mathrm{out}}}
+\newcommand{\cin}{C_{in}}
+\newcommand{\rr}{\raggedright\arraybackslash}
+\definecolor{f1bleu}{HTML}{1757AC}
+\definecolor{f1fn}{HTML}{257DE0}    % courbe de la fonction (trait plein)
+\definecolor{f1der}{HTML}{F47230}   % courbe de la dérivée (tirets)
+% Réglages communs aux encadrés : corps 9 pt, texte au fer à gauche, formules en display serrées
+\newcommand{\fserre}{\footnotesize\raggedright\setlength{\parskip}{2pt plus 1pt}%
+  \setlength\abovedisplayskip{3pt plus 1pt}\setlength\belowdisplayskip{3pt plus 1pt}%
+  \setlength\abovedisplayshortskip{1pt}\setlength\belowdisplayshortskip{3pt}}
+% Bloc du formulaire (un par thème), encadré interne, rangée d'encadrés, ligne de renvois en bas de bloc
+\newtcolorbox{bloc}[1]{enhanced,boxrule=0.6pt,arc=2pt,colback=white,colframe=f1bleu,fonttitle=\bfseries,
+  title={#1},left=5pt,right=5pt,top=4pt,bottom=3pt,before skip=4pt,after skip=6pt,before upper={\fserre}}
+\newtcolorbox{petit}[2][]{enhanced,boxrule=0.4pt,arc=1.5pt,colback=f1bleu!3,colframe=f1bleu!55,
+  colbacktitle=f1bleu!14,coltitle=black,fonttitle=\bfseries\small,title={#2},before upper={\fserre},
+  left=4pt,right=4pt,top=2pt,bottom=2pt,toptitle=1pt,bottomtitle=1pt,before skip=0pt,after skip=4pt,#1}
+\tcbset{rangee/.style={raster equal height=rows,raster column skip=5pt,raster row skip=4pt,raster left skip=0pt,
+  raster right skip=0pt,raster before skip=0pt,raster after skip=0pt}}
+\newcommand{\voir}[1]{\par\vspace{3pt}{\color{gray!55}\hrule height 0.3pt}\vspace{2pt}%
+  {\footnotesize\textcolor{black!75}{\textbf{Fiches de cours.}~#1}}}
+% Colonne d'un bloc : \begin{col}{0.32} ... \end{col}
+\newenvironment{col}[1]{\begin{minipage}[t]{#1\linewidth}\vspace{0pt}\fserre}{\end{minipage}}
+% Carte d'identité d'une activation : graphe puis tableau champ / valeur
+\newtcolorbox{carteact}[1]{enhanced,boxrule=0.4pt,arc=1.5pt,colback=f1bleu!3,colframe=f1bleu!55,
+  colbacktitle=f1bleu!14,coltitle=black,fonttitle=\bfseries\small,title={#1},halign title=center,
+  left=3pt,right=3pt,top=1pt,bottom=1pt,toptitle=1pt,bottomtitle=1pt}
+\newenvironment{cartetab}{\par\footnotesize\renewcommand{\arraystretch}{1.22}\setlength{\tabcolsep}{3pt}%
+  \tabularx{\linewidth}{@{}>{\bfseries}l>{\raggedright\arraybackslash}X@{}}}{\endtabularx}
+\pgfplotsset{act/.style={width=1.02\linewidth,height=4.1cm,axis lines=middle,axis line style={gray!70},
+  tick label style={font=\tiny,text=black!75},samples=101,
+  xlabel={\scriptsize$z$},xlabel style={at={(ticklabel* cs:1)},anchor=west,inner sep=1pt},
+  every axis plot/.append style={line width=1.1pt}}}
+\tikzset{cfn/.style={f1fn,solid},cder/.style={f1der,dashed},
+  etiq/.style={font=\scriptsize,inner sep=1.5pt}}
+
+\begin{document}
+\fiche{F1}{Formulaire}{Activations, losses, layers, optimizers}
+
+{\small\textit{Tout vient des fiches de cours C1 à C4 : les numéros en bas de chaque bloc y renvoient, et c'est là qu'on lit
+le statut de chaque formule (slides, annale ou standard). Ici, «~standard~» signale ce qui ne figure dans aucune fiche.
+Notations des slides CH3 ; dans les annales : $X=a$ (activation), $\Delta=\delta$, $g=\sigma$, $w_0=b$ (biais).}\par}
+
+% =====================================================================
+\begin{bloc}{1. Fonctions d'activation \hfill\normalfont\small trait plein : fonction \quad tirets : dérivée}
+\begin{tcbraster}[rangee,raster columns=4,raster after skip=4pt]
+% ---------------- sigmoid
+\begin{carteact}{Sigmoid}
+\centering
+\begin{tikzpicture}
+\begin{axis}[act,xmin=-5.6,xmax=5.6,ymin=-0.16,ymax=1.28,xtick={-4,-2,2,4},ytick={0.5,1},
+  yticklabels={$\frac12$,$1$}]
+  \addplot[cfn,domain=-5.3:5.3]{1/(1+exp(-x))};
+  \addplot[cder,domain=-5.3:5.3]{exp(-x)/(1+exp(-x))^2};
+  \node[etiq,f1fn] at (axis cs:4.1,0.80) {$\sigma$};
+  \node[etiq,f1der] at (axis cs:2.9,0.19) {$\sigma'$};
+\end{axis}
+\end{tikzpicture}
+\begin{cartetab}
+Formule & $\sigma(z)=\dfrac{1}{1+e^{-z}}$\\
+Arrivée & $]0,1[$\\
+Dérivée & $\sigma'(z)=\sigma(z)\bigl(1-\sigma(z)\bigr)$\\
+Avec $a$ & $a(1-a)$\quad(annales : $X(1-X)$)\\
+En $0$ & $\sigma(0)=\frac12$ ; $\sigma'(0)=\frac14$ (max.)\\
+Usage & sortie en classification binaire\\
+Défaut & saturation : $\sigma'\approx0$ si $|z|$ grand ($\sigma'(5)\approx0{,}0066$) ; $\sigma'\le\frac14$ :
+  \emph{vanishing gradient}\\
+\end{cartetab}
+\end{carteact}
+% ---------------- tanh
+\begin{carteact}{Tanh}
+\centering
+\begin{tikzpicture}
+\begin{axis}[act,xmin=-4.5,xmax=4.5,ymin=-1.3,ymax=1.42,xtick={-4,-2,2,4},ytick={-1,1}]
+  \addplot[cfn,domain=-4.2:4.2]{tanh(x)};
+  \addplot[cder,domain=-4.2:4.2]{1-tanh(x)^2};
+  \node[etiq,f1fn] at (axis cs:3.3,0.70) {$\tanh$};
+  \node[etiq,f1der] at (axis cs:-2.3,0.50) {$\tanh'$};
+\end{axis}
+\end{tikzpicture}
+\begin{cartetab}
+Formule & $\tanh(z)=\dfrac{e^{z}-e^{-z}}{e^{z}+e^{-z}}$\\
+Arrivée & $]{-1},1[$\\
+Dérivée & $\tanh'(z)=1-\tanh^2(z)$\\
+Avec $a$ & $1-a^2$\quad(annales : $1-X^2$)\\
+En $0$ & $\tanh(0)=0$ ; $\tanh'(0)=1$ (max.)\\
+Usage & couche cachée ; sortie centrée en $0$\\
+Défaut & sature aussi ($\tanh'(3)\approx0{,}0099$) : \emph{vanishing gradient}\\
+\end{cartetab}
+\end{carteact}
+% ---------------- ReLU
+\begin{carteact}{ReLU}
+\centering
+\begin{tikzpicture}
+\begin{axis}[act,xmin=-3.4,xmax=3.4,ymin=-0.45,ymax=3.3,xtick={-2,-1,1,2},ytick={1,2,3}]
+  \addplot[cfn,domain=-3.1:3.1,samples=201]{max(0,x)};
+  \addplot[cder,domain=-3.1:0,samples=2]{0};
+  \addplot[cder,domain=0:3.1,samples=2]{1};
+  \node[etiq,f1fn] at (axis cs:1.75,2.5) {$\relu$};
+  \node[etiq,f1der] at (axis cs:2.65,0.55) {$\relu'$};
+\end{axis}
+\end{tikzpicture}
+\begin{cartetab}
+Formule & $\relu(z)=\max(0,z)$\\
+Arrivée & $[0,+\infty[$\\
+Dérivée & $\relu'(z)=\1_{\{z>0\}}$\\
+Avec $a$ & $\1_{\{a>0\}}$\\
+En $0$ & $\relu(0)=0$ ; convention $\relu'(0)=0$\\
+Usage & couche cachée (choix par défaut) : pas de saturation pour $z>0$, calcul peu coûteux\\
+Défaut & \emph{dying ReLU} ($z<0$ pour tous les exemples : gradient nul) ; non bornée\\
+\end{cartetab}
+\end{carteact}
+% ---------------- linéaire
+\begin{carteact}{Linéaire (identité)}
+\centering
+\begin{tikzpicture}
+\begin{axis}[act,xmin=-3.4,xmax=3.4,ymin=-3.3,ymax=3.3,xtick={-2,-1,1,2},ytick={-2,2}]
+  \addplot[cfn,domain=-3.1:3.1,samples=2]{x};
+  \addplot[cder,domain=-3.1:3.1,samples=2]{1};
+  \node[etiq,f1fn] at (axis cs:1.6,2.6) {$z$};
+  \node[etiq,f1der,anchor=south west] at (axis cs:-3.2,1.25) {dérivée $=1$};
+\end{axis}
+\end{tikzpicture}
+\begin{cartetab}
+Formule & $\sigma(z)=z$\\
+Arrivée & $\R$\\
+Dérivée & $\sigma'(z)=1$\\
+Avec $a$ & $1$\\
+En $0$ & valeur $0$ ; dérivée $1$\\
+Usage & sortie en régression\\
+Défaut & toutes les activations linéaires : $h_\theta(x)=\tilde Wx+\tilde b$, le réseau est affine, la profondeur
+  n'apporte rien\\
+\end{cartetab}
+\end{carteact}
+\end{tcbraster}
+
+\begin{tcbraster}[rangee,raster columns=20]
+\begin{petit}[raster multicolumn=9]{Softmax (agit sur le vecteur $z\in\R^K$ entier)}
+$\softmax(z)_k=\dfrac{e^{z_k}}{\sum_{j=1}^{K}e^{z_j}}$,\quad $k=1,\dots,K$ ; arrivée : $]0,1[^K$, somme $1$.\par
+Loi de probabilité sur $K$ classes exclusives ; classe prédite : $\argmax_k\yhat_k$.\par
+Exemple : $\softmax(2,\,1,\,0)\approx(0{,}665\ ;\ 0{,}245\ ;\ 0{,}090)$.\par
+Dérivée : $\dpart{\yhat_k}{z_j}=\yhat_k\bigl(\1_{\{k=j\}}-\yhat_j\bigr)$.\quad
+Pour $K=2$ : $\softmax(z)_1=\sigma(z_1-z_2)$.\par
+Usage : sortie en classification multi-classe ; avec la cross-entropy, $\delta\lay{L}=\yhat-y$.
+\end{petit}
+\begin{petit}[raster multicolumn=11]{Valeurs repères (à retrouver à la calculatrice)}
+{\centering\footnotesize\setlength{\tabcolsep}{2.3pt}\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{@{}l*{11}{r}@{}}
+\toprule
+$z$ & $-4$ & $-3$ & $-2$ & $-1$ & $-0{,}5$ & $0$ & $0{,}5$ & $1$ & $2$ & $3$ & $4$\\
+\midrule
+$\sigma(z)$ & $0{,}0180$ & $0{,}0474$ & $0{,}1192$ & $0{,}2689$ & $0{,}3775$ & $0{,}5000$ & $0{,}6225$ & $0{,}7311$ & $0{,}8808$ & $0{,}9526$ & $0{,}9820$\\
+$\tanh(z)$ & $-0{,}9993$ & $-0{,}9951$ & $-0{,}9640$ & $-0{,}7616$ & $-0{,}4621$ & $0{,}0000$ & $0{,}4621$ & $0{,}7616$ & $0{,}9640$ & $0{,}9951$ & $0{,}9993$\\
+\bottomrule
+\end{tabular}\par}\smallskip
+% Standard, absent des fiches C1 à C4 : symétries de la sigmoid et de tanh.
+Symétries (standard) : $\sigma(-z)=1-\sigma(z)$ et $\tanh(-z)=-\tanh(z)$.\par
+Dans la carte sigmoid, l'encadré softmax et ce tableau, $\sigma$ est la sigmoid ; ailleurs, c'est l'activation de la couche.
+\end{petit}
+\end{tcbraster}
+\voir{activations \renvoi{C1.7}{C1:activations} ; dérivées \renvoi{C1.8}{C1:derivees} et \renvoi{C2.8}{C2:derivees} ;
+softmax \renvoi{C1.9}{C1:softmax} ; réseau affine \renvoi{C1.10}{C1:affine} ; saturation, \emph{dying ReLU}
+\renvoi{C1.12}{C1:vanishing}, \renvoi{C2.12}{C2:vanishing}, \renvoi{C2.13}{C2:relu-mort}.}
+\end{bloc}
+
+\clearpage
+% =====================================================================
+\begin{bloc}{2. Sortie, perte, labels \hfill\normalfont\small les trois se choisissent ensemble}
+{\renewcommand{\arraystretch}{1.15}\setlength{\tabcolsep}{5pt}
+\begin{tabularx}{\linewidth}{@{}l l l l >{\rr}X@{}}
+\toprule
+Tâche & Dernière couche & Perte Keras & Format des labels & À savoir\\
+\midrule
+Régression & \code{Dense(1)}, linéaire & \code{mse} & réel $y\in\R$ & ne donne pas des probabilités\\
+Classification binaire & \code{Dense(1)}, sigmoid & \code{binary\_crossentropy} & $y\in\{0,1\}$ & un seul neurone, $\yhat\in\,]0,1[$\\
+Multi-classe exclusif, labels one-hot & \code{Dense(K)}, softmax & \code{categorical\_crossentropy} & one-hot : $(0,0,1,0)$ & somme $=1$ ; classe prédite $\argmax_k\yhat_k$\\
+Multi-classe exclusif, labels entiers & \code{Dense(K)}, softmax & \code{sparse\_categorical\_crossentropy} & entier : $2$ & même valeur $-\ln\yhat_c$ ; pas de labels one-hot\\
+% Standard, absent des fiches : C1.16 ne donne pour le multi-label que les K sigmoids ; perte et format des labels ajoutés.
+Multi-label (classes non exclusives) & \code{Dense(K)}, sigmoid & \code{binary\_crossentropy} (standard) & un $0$ ou $1$ par classe : $(1,0,1,0)$ (standard) & $K$ sigmoids indépendantes, somme $\ne1$\\
+\bottomrule
+\end{tabularx}}
+\par\vspace{4pt}
+\begin{tcbraster}[rangee,raster columns=4]
+\begin{petit}{Perte moyenne}
+$\Lc(\theta)=\frac1N\sum_{i=1}^{N}\ell\bigl(h_\theta(x_i),y_i\bigr)$\par
+$\ell$ : perte d'un exemple. Le gradient de $\Lc$ est la moyenne des gradients des $\ell$.
+\end{petit}
+\begin{petit}{MSE}
+$\ell(\yhat,y)=\frac12(\yhat-y)^2$,\quad $\dpart{\ell}{\yhat}=\yhat-y$\par
+\code{mse} de Keras : moyenne des $(\yhat-y)^2$, sans le $\frac12$.
+\end{petit}
+\begin{petit}{Binary cross-entropy}
+$\ell(\yhat,y)=-y\ln\yhat-(1-y)\ln(1-\yhat)$\par
+$y\in\{0,1\}$, $\yhat\in\,]0,1[$. Pour $y=1$ : $\yhat=0{,}9$ donne $0{,}105$ ; $\yhat=0{,}1$ donne $2{,}303$.
+\end{petit}
+\begin{petit}{Categorical cross-entropy}
+$\ell(\yhat,y)=-\sum_{k=1}^{K}y_k\ln\yhat_k=-\ln\yhat_c$\par
+$y$ one-hot, $c$ la vraie classe, $\yhat=\softmax(z\lay{L})$. Pour $\yhat_c=0{,}7$ : $0{,}357$.
+\end{petit}
+\end{tcbraster}
+\voir{perte moyenne \renvoi{C1.13}{C1:perte} ; pertes \renvoi{C1.14}{C1:pertes} (qui écrit $\log$ pour $\ln$) ; tableau
+\renvoi{C1.15}{C1:sortie} et sa lecture \renvoi{C1.16}{C1:sparse} ; softmax \renvoi{C1.9}{C1:softmax}.}
+\end{bloc}
+
+% =====================================================================
+\begin{bloc}{3. Rétropropagation \hfill\normalfont\small ici $\Lc=\ell(\yhat,y)$ est la perte d'un seul exemple $(x,y)$, comme dans la fiche C2}
+\begin{tcbraster}[rangee,raster columns=3,raster after skip=4pt]
+\begin{petit}{Forward pass (d'abord ; garder les $z$ et les $a$)}
+$a\lay{0}=x$ ; pour $\ell=1,\dots,L$ ; sortie $a\lay{L}=h_\theta(x)=\yhat$.
+\[z\lay{\ell}=W\lay{\ell}a\lay{\ell-1}+b\lay{\ell},\qquad a\lay{\ell}=\sigma\bigl(z\lay{\ell}\bigr)\]
+\[z_j\lay{\ell}=\sum_{i=1}^{n_{\ell-1}}W_{ji}\lay{\ell}\,a_i\lay{\ell-1}+b_j\lay{\ell},\qquad a_j\lay{\ell}=\sigma\bigl(z_j\lay{\ell}\bigr)\]
+$W_{ji}\lay{\ell}$ : poids de la flèche du neurone $i$ (couche $\ell-1$) vers le neurone $j$ (couche $\ell$) ;
+ligne $=$ arrivée, colonne $=$ départ.\par
+Delta : $\delta\lay{\ell}:=\dpart{\Lc}{z\lay{\ell}}$, dérivée par rapport à $z$, pas à $a$.
+\end{petit}
+\begin{petit}{Les quatre équations (forme matricielle)}
+\vspace{-7pt}
+\begin{align*}
+\delta\lay{L}&=\dpart{\Lc}{a\lay{L}}\had\sigma'\bigl(z\lay{L}\bigr) &&\text{(BP1) sortie}\\
+\delta\lay{\ell}&=\bigl(W\lay{\ell+1}\bigr)\T\delta\lay{\ell+1}\had\sigma'\bigl(z\lay{\ell}\bigr) &&\text{(BP2) arrière}\\
+\nabla_{W\lay{\ell}}\Lc&=\delta\lay{\ell}\bigl(a\lay{\ell-1}\bigr)\T &&\text{(BP3) poids}\\
+\nabla_{b\lay{\ell}}\Lc&=\delta\lay{\ell} &&\text{(BP4) biais}
+\end{align*}
+(BP2) pour $\ell=L-1,\dots,1$. $\had$ : produit terme à terme ; $\sigma'$ : dérivée de l'activation de la couche
+concernée ; $\delta\lay{\ell}(a\lay{\ell-1})\T$ : matrice $n_\ell\times n_{\ell-1}$, comme $W\lay{\ell}$.
+\end{petit}
+\begin{petit}{Neurone par neurone (forme utilisée à la main)}
+\[\delta_j\lay{\ell}=\Bigl(\sum_{k}\delta_k\lay{\ell+1}\,w_{jk}\lay{\ell+1}\Bigr)\,\sigma'\bigl(z_j\lay{\ell}\bigr)\]
+$w_{jk}\lay{\ell+1}=W_{kj}\lay{\ell+1}$ : poids de la flèche $j\to k$ (indices des annales). Somme sur les flèches
+qui \textbf{sortent} du neurone $j$, fois la dérivée de \textbf{sa} propre activation en \textbf{son} $z$.
+\[\dpart{\Lc}{w_{i\to j}}=\delta_j\cdot a_i\qquad\qquad \dpart{\Lc}{b_j}=\delta_j\]
+Gradient d'un poids $=$ delta à l'\textbf{arrivée} $\times$ activation au \textbf{départ} ($x_i$ pour la première couche).
+\end{petit}
+\end{tcbraster}
+\begin{tcbraster}[rangee,raster columns=20]
+\begin{petit}[raster multicolumn=11]{Delta de sortie $\delta\lay{L}=\partial\Lc/\partial z\lay{L}$ selon (activation, perte)\hfill MSE : $\frac12(\yhat-y)^2$}
+{\centering\renewcommand{\arraystretch}{1.12}\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lll@{\hspace{1.6em}}lll@{}}
+\toprule
+Sortie & Perte & $\delta\lay{L}$ & Sortie & Perte & $\delta\lay{L}$\\
+\cmidrule(r{1.2em}){1-3}\cmidrule{4-6}
+linéaire & MSE & $\yhat-y$ & ReLU & MSE & $(\yhat-y)\,\1_{\{z>0\}}$\\
+sigmoid & MSE & $(\yhat-y)\,\yhat\,(1-\yhat)$ & sigmoid & binary cross-entropy & $\yhat-y$\\
+tanh & MSE & $(\yhat-y)\,(1-\yhat^2)$ & softmax & categorical cross-entropy & $\yhat-y$ (vecteur)\\
+\bottomrule
+\end{tabular}\par}\smallskip
+Neurone ReLU avec $z_j\le0$ : $\delta_j=0$ ; si c'est le neurone de sortie, tous les deltas du réseau sont nuls.
+\end{petit}
+\begin{petit}[raster multicolumn=9]{Mise à jour ; notation des annales}
+Une fois \emph{tous} les gradients calculés avec les anciens poids :
+\[W\lay{\ell}\leftarrow W\lay{\ell}-\eta\,\nabla_{W\lay{\ell}}\Lc,\qquad b\lay{\ell}\leftarrow b\lay{\ell}-\eta\,\nabla_{b\lay{\ell}}\Lc\]
+soit $w_{i\to j}\leftarrow w_{i\to j}-\eta\,\delta_j\,a_i$ pour chaque flèche. Mini-batch : moyenne des gradients, puis
+une seule mise à jour.\par
+Annales : $a=X$ ; $\sigma=g$ ; $\delta=\Delta$ ; $b=w_0$ («~intercept~»). «~No intercept~» : $b=0$.
+\end{petit}
+\end{tcbraster}
+\voir{forward \renvoi{C2.3}{C2:forward} ; annales \renvoi{C2.4}{C2:notations} ; delta \renvoi{C2.5}{C2:delta} ; quatre
+équations \renvoi{C2.6}{C2:bp} ; forme scalaire \renvoi{C2.7}{C2:scalaire} ; dérivées \renvoi{C2.8}{C2:derivees} ; deltas de
+sortie \renvoi{C2.9}{C2:sortie}, \renvoi{C2.10}{C2:softmax} ; exemple \renvoi{C2.11}{C2:ex} ; ReLU mort
+\renvoi{C2.13}{C2:relu-mort}.}
+\end{bloc}
+
+\clearpage
+% =====================================================================
+\begin{bloc}{4. Compter : paramètres et formes de sortie (Keras)}
+{\renewcommand{\arraystretch}{1.08}\setlength{\tabcolsep}{5pt}
+\begin{tabularx}{\linewidth}{@{}l l l >{\rr}X@{}}
+\toprule
+Couche & Paramètres & Forme de sortie & Exemple\\
+\midrule
+\code{Dense(n\_out)} sur $\nin$ entrées & $(\nin+1)\,\nout$ ; sans biais : $\nin\,\nout$ & \code{(None, n\_out)} &
+  $784\to64$ : $784\cdot64+64=50\,240$\\
+\code{Flatten} & $0$ & \code{(None, }$d_1\times\dots\times d_r$\code{)} & toutes les dimensions, canaux compris :
+  $(6,6,16)\to576$\\
+\code{Conv2D(F, K)} sur $\cin$ canaux & $(K\cdot K\cdot\cin+1)\cdot F$ ; sans biais : $K\cdot K\cdot\cin\cdot F$ &
+  \code{(None, }$O_H$\code{, }$O_W$\code{, F)} & \code{Conv2D(32, 3)} sur une image RVB : $(3\cdot3\cdot3+1)\cdot32=896$ ; sans biais : $864$\\
+\code{MaxPooling2D(p)} & $0$ & \code{(None, }$O_H$\code{, }$O_W$\code{, C)} & profondeur inchangée ; $p=2$, $S=2$ :
+  $24\to12$, $13\to6$\\
+\code{Input}, activation, \code{Dropout} & $0$ & inchangée & \code{Input} : pas de ligne dans les tableaux des annales ;
+  \code{None} : taille du batch\\
+\midrule
+Total d'un MLP & \multicolumn{2}{@{}l}{$\sum_{\ell=1}^{L}(n_{\ell-1}+1)\,n_\ell$ paramètres\quad($n_0$ : taille de l'entrée aplatie)} &
+  $784$--$64$--$16$--$10$ : $50\,240+1\,040+170=51\,450$\\
+\bottomrule
+\end{tabularx}}
+\par\vspace{4pt}
+\begin{tcbraster}[rangee,raster columns=20]
+\begin{petit}[raster multicolumn=6]{Taille de sortie ($N$ désigne $H$ ou $W$)}
+Convolution :\quad $O=\floor*{\dfrac{N+2P-K}{S}}+1$\par
+(filtre $K$, padding $P$ de chaque côté, stride $S$).\par
+Pooling (fenêtre $p$, stride $S=p$ par défaut) : $O=\floor{(N-p)/S}+1$ ; pour $p=2$, $S=2$ : $O=\floor{N/2}$.
+\end{petit}
+\begin{petit}[raster multicolumn=7]{\code{padding=\str{valid}} ou \code{padding=\str{same}}}
+\code{\str{valid}} (défaut de Keras) : $P=0$, $O=\floor{(N-K)/S}+1$ ; avec $S=1$ : $O=N-K+1$ ($K=3$ : $32\to30$).\par
+\code{\str{same}} : $O=\ceil{N/S}$ ; avec $S=1$ : $O=N$, soit $P=(K-1)/2$ pour $K$ impair ; avec $S=2$ la taille n'est
+pas conservée ($32\to16$, $13\to7$).
+\end{petit}
+\begin{petit}[raster multicolumn=7]{À ne pas oublier}
+Le $+1$ : un biais par neurone, un biais par filtre.\par
+$\nin$ d'une couche $=\nout$ de la précédente ; $\cin$ $=$ nombre de filtres de la convolution précédente :
+\code{Conv2D(64, 3)} après \code{Conv2D(32, 3)} a $(3\cdot3\cdot32+1)\cdot64=18\,496$ paramètres.\par
+\code{Conv2D} : paramètres indépendants de $H$, $W$, du stride et du padding.
+\end{petit}
+\end{tcbraster}
+\voir{\code{Dense}, \code{Flatten} \renvoi{C1.21}{C1:params}, exemple \renvoi{C1.22}{C1:ex-summary} ; taille de sortie
+\renvoi{C4.5}{C4:taille}, padding \renvoi{C4.6}{C4:padding}, exemples \renvoi{C4.7}{C4:ex-tailles} ; \code{Conv2D}
+\renvoi{C4.8}{C4:params}, \renvoi{C4.9}{C4:ex-params} ; pooling \renvoi{C4.13}{C4:pool-taille} ; \code{model.summary()} d'un
+CNN \renvoi{C4.16}{C4:ex-summary}.}
+\end{bloc}
+
+% =====================================================================
+\begin{bloc}{5. Régularisation}
+\begin{col}{0.43}
+\begin{petit}[after skip=0pt]{Objectif pénalisé, L1 et L2}
+$\Lc_{\mathrm{reg}}(\theta)=\Ltr(\theta)+\lambda\,\mathcal R(\theta)$,\quad $\lambda\ge0$ choisi sur la validation
+($\lambda$ trop grand : underfitting). On régularise les poids, pas les biais.\par\vspace{2pt}
+{\footnotesize\renewcommand{\arraystretch}{1.3}\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\linewidth}{@{}l>{\rr}X>{\rr}X@{}}
+\toprule
+ & L1 (Lasso) & L2 (Ridge, \emph{weight decay})\\
+\midrule
+Pénalité & $\lambda\norm{\theta}_1=\lambda\sum_j|\theta_j|$ & $\frac\lambda2\norm{\theta}_2^2=\frac\lambda2\sum_j\theta_j^2$\\
+Gradient & $\lambda\sign(\theta)$ & $\lambda\theta$\\
+Mise à jour & $\theta\gets\theta-\eta\,\nabla_\theta\Ltr-\eta\lambda\,\sign(\theta)$ &
+  $\theta\gets(1-\eta\lambda)\,\theta-\eta\,\nabla_\theta\Ltr(\theta)$\\
+\midrule
+Effet & beaucoup de $\theta_j=0$ (\emph{sparse}) & tous les $\theta_j$ petits (lisse)\\
+Poussée & constante : $\eta\lambda$ & proportionnelle au poids : $\eta\lambda\theta_j$\\
+Usage & sélection de variables & stabilité, généralisation\\
+\bottomrule
+\end{tabularx}\par}
+\vspace{2pt}
+Keras : \code{kernel\_regularizer=regularizers.l2(0.001)} (ou \code{l1}, \code{l1\_l2}), poids seulement.
+\end{petit}
+\end{col}\hfill
+\begin{col}{0.29}
+\begin{petit}{Dropout (à l'entraînement seulement)}
+\[a\lay{\ell}_{\mathrm{drop}}=m\lay{\ell}\had a\lay{\ell},\qquad m\lay{\ell}_j\sim\mathrm{Bernoulli}(p)\]
+\emph{Inverted dropout} :
+$a\lay{\ell}_{\mathrm{drop}}=\dfrac{m\lay{\ell}}{p}\had a\lay{\ell}$, d'où $\E\bigl[a\lay{\ell}_{\mathrm{drop}}\bigr]=a\lay{\ell}$.\par
+Au test : réseau entier, ni masque ni facteur.\par
+\textbf{$p$ des slides $=$ probabilité de garder} ; \textbf{\code{rate} de Keras $=$ probabilité de désactiver} :
+$\texttt{rate}=1-p$, \code{Dropout(0.2)} correspond à $p=0{,}8$.
+\end{petit}
+\begin{petit}[after skip=0pt]{Max-norm}
+Contrainte $\norm{w_j\lay{\ell}}_2\le c$. Après chaque mise à jour, si elle est violée :
+$w_j\lay{\ell}\gets\dfrac{c}{\norm{w_j\lay{\ell}}_2}\,w_j\lay{\ell}$.
+\end{petit}
+\end{col}\hfill
+\begin{col}{0.265}
+\begin{petit}{Early stopping ($p$ : patience)}
+Arrêt si, pendant $p$ epochs consécutives,
+\[\Lval^{(t)}>\min_{k\le t-p}\Lval^{(k)}\]
+Signal : $\Ltr$ diminue, $\Lval$ augmente. On garde les poids du \textbf{meilleur} $\Lval$ :
+\code{EarlyStopping(monitor=\str{val\_loss}, patience=3, restore\_best\_weights=True)}.
+\end{petit}
+\begin{petit}[after skip=0pt]{Data augmentation}
+Train seulement : $(x,y)\to(T(x),y)$, même étiquette.
+\[\Lc_{\mathrm{aug}}(\theta)=\frac1N\sum_{i=1}^N\frac1{N_t}\sum_{t=1}^{N_t}\ell\bigl(h_\theta(T_t(x_i)),y_i\bigr)\]
+Images : rotations, flips, recadrages, bruit.
+\end{petit}
+\end{col}
+\voir{objectif \renvoi{C3.10}{C3:regularisation}, \renvoi{C3.11}{C3:biais-lambda} ; L2 \renvoi{C3.12}{C3:L2},
+\renvoi{C3.13}{C3:weight-decay} ; L1 \renvoi{C3.14}{C3:L1} ; L1 / L2 \renvoi{C3.15}{C3:L1-L2} ; max-norm
+\renvoi{C3.16}{C3:max-norm} ; dropout \renvoi{C3.17}{C3:dropout}, \renvoi{C3.18}{C3:inverted-dropout},
+\renvoi{C3.19}{C3:dropout-interpretation} ; early stopping \renvoi{C3.7}{C3:courbes}, \renvoi{C3.8}{C3:early-stopping},
+\renvoi{C3.9}{C3:es-pratique} ; augmentation \renvoi{C3.20}{C3:augmentation}.}
+\end{bloc}
+
+\clearpage
+% =====================================================================
+\begin{bloc}{6. Optimiseurs}
+{\renewcommand{\arraystretch}{1.4}\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\linewidth}{@{}>{\rr\bfseries}p{2.3cm} >{\rr}p{8.3cm} >{\rr}p{2.1cm} >{\rr}X >{\rr}X >{\rr}X@{}}
+\toprule
+Optimiseur & Mise à jour & Valeurs usuelles & Idée & Avantage & Défaut\\
+\midrule
+Descente de gradient (batch) &
+  $\theta\gets\theta-\eta\,\nabla_\theta\Lc(\theta)$\newline $\eta>0$ : \emph{learning rate} (taille du pas) &
+  &
+  gradient calculé sur les $N$ exemples &
+  bruit du gradient faible &
+  mise à jour lente ; $\eta$ trop petit : très lent, trop grand : diverge ; oscille ou reste bloquée (ravins, points selle)\\
+Mini-batch SGD &
+  $\theta\gets\theta-\eta\,\nabla_\theta\dfrac1{|\Bc|}\displaystyle\sum_{i\in\Bc}\ell\bigl(h_\theta(x_i),y_i\bigr)$ &
+  $1<|\Bc|<N$ &
+  gradient estimé sur un sous-ensemble aléatoire $\Bc$ &
+  bonne généralisation, peu de mémoire ; le bruit aide à sortir de minima locaux peu profonds &
+  lent ; sensible au learning rate ; oscillations dans les ravins\\
+Momentum &
+  $v_t\gets\beta\,v_{t-1}+\eta\,\nabla_\theta\Lc(\theta_{t-1}),\qquad\theta_t\gets\theta_{t-1}-v_t$ &
+  $\beta=0{,}9$ &
+  une vitesse $v_t$ accumule les gradients passés (bille lourde) &
+  convergence plus rapide ; amortit le bruit &
+  peut dépasser le minimum ; un hyperparamètre de plus ($\beta$)\\
+Adagrad &
+  $\theta_{t+1,i}\gets\theta_{t,i}-\dfrac{\eta}{\sqrt{G_{t,ii}}+\varepsilon}\,\nabla_{\theta_i}\Lc(\theta_t)$\newline
+  $G_{t,ii}$ : somme des carrés des gradients passés par rapport à $\theta_i$ &
+  &
+  un learning rate par paramètre, adapté à tout son historique &
+  excellent sur les données creuses &
+  la somme ne fait que croître : le learning rate s'éteint\\
+RMSProp &
+  $S_t\gets\beta\,S_{t-1}+(1-\beta)\bigl(\nabla_\theta\Lc(\theta_t)\bigr)^2$\newline
+  $\theta_{t+1}\gets\theta_t-\dfrac{\eta}{\sqrt{S_t}+\varepsilon}\,\nabla_\theta\Lc(\theta_t)$ &
+  $\beta=0{,}99$ &
+  moyenne mobile exponentielle des carrés des gradients, au lieu de la somme &
+  corrige la décroissance d'Adagrad ; convergence rapide &
+  reste sensible au learning rate global $\eta$\\
+Adam &
+  $m_t\gets\beta_1m_{t-1}+(1-\beta_1)\,g_t,\qquad v_t\gets\beta_2v_{t-1}+(1-\beta_2)\,g_t^2$\newline
+  $\hat m_t=\dfrac{m_t}{1-\beta_1^t},\quad\hat v_t=\dfrac{v_t}{1-\beta_2^t},\quad
+  \theta_{t+1}\gets\theta_t-\eta\,\dfrac{\hat m_t}{\sqrt{\hat v_t}+\varepsilon}$\newline
+  avec $g_t=\nabla_\theta\Lc(\theta_t)$ &
+  $\beta_1=0{,}9$\newline $\beta_2=0{,}999$\newline $\varepsilon=10^{-8}$ &
+  momentum (premier moment $m_t$) $+$ RMSProp (second moment $v_t$) $+$ correction de biais ($\hat m_t$, $\hat v_t$) &
+  rapide, robuste, efficace ; bon choix par défaut &
+  généralise parfois un peu moins bien qu'un SGD bien réglé ; garde des hyperparamètres ($\eta$, $\beta_1$, $\beta_2$, $\varepsilon$)\\
+\bottomrule
+\end{tabularx}}
+\par\vspace{4pt}
+\begin{tcbraster}[rangee,raster columns=3]
+\begin{petit}{Batch, mini-batch, SGD pur}
+{\centering\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llll@{}}
+\toprule
+Méthode & Choix de $\Bc$ & Vitesse & Bruit du gradient\\
+\midrule
+Batch & $\Bc=\{1,\dots,N\}$ & lente & faible\\
+Mini-batch & $1<|\Bc|<N$ & moyenne & modéré\\
+SGD pur & $|\Bc|=1$ & rapide & élevé\\
+\bottomrule
+\end{tabular}\par}\smallskip
+Vitesse : celle d'une mise à jour.\par
+Epoch $=$ un passage complet sur le train $=\ceil{N/|\Bc|}$ itérations ($N=60\,000$, $|\Bc|=128$ : $469$ mises à jour).
+\end{petit}
+\begin{petit}{Lire les formules}
+Carré, racine et quotient : coordonnée par coordonnée.\par
+Learning rate adaptatif \textbf{par paramètre} : Adagrad, RMSProp, Adam. Un seul $\eta$ global : SGD, momentum.\par
+$v_t$ : vitesse dans le momentum, second moment dans Adam.\par
+Correction de biais : $m_0=v_0=0$ tire les premières moyennes vers zéro ; pour $t=1$, $m_1=0{,}1\,g_1$ et $\hat m_1=g_1$.
+\end{petit}
+\begin{petit}{En pratique}
+Commencer par Adam ; toujours régler $\eta$.\par
+Si la généralisation finale prime : essayer SGD avec momentum en fin d'entraînement.\par
+Utiliser un \emph{learning-rate schedule} ou un \emph{warmup}.\par
+Pas de meilleur optimiseur pour tous les problèmes (\emph{No Free Lunch}).
+\end{petit}
+\end{tcbraster}
+\voir{gradient \renvoi{C1.17}{C1:gd} ; mini-batch \renvoi{C1.18}{C1:sgd}, \renvoi{C3.24}{C3:minibatch} ; epoch
+\renvoi{C1.19}{C1:epoch} ; difficultés \renvoi{C3.25}{C3:difficultes} ; momentum \renvoi{C3.26}{C3:momentum} ; Adagrad
+\renvoi{C3.27}{C3:adagrad} ; RMSProp \renvoi{C3.28}{C3:rmsprop} ; Adam \renvoi{C3.29}{C3:adam},
+\renvoi{C3.30}{C3:adam-lecture} ; bilan \renvoi{C3.31}{C3:optimiseurs}.}
+\end{bloc}
+
+\end{document}

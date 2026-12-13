@@ -1,0 +1,489 @@
+\documentclass[11pt,a4paper]{article}
+\input{../preambule.tex}
+
+% ---------- Local : une « recette » = encadré méthode numéroté sur le compteur de la fiche
+\newenvironment{recette}[2][]{\par\refstepcounter{definition}\ifx\relax#1\relax\else\label{#1}\fi
+  \begin{methode}[Méthode~\thedefinition~-- #2]}{\end{methode}}
+\newcommand{\Quand}{\textbf{Quand ?}~}
+\newcommand{\Etapes}{\textbf{Recette.}~}
+\newcommand{\Ex}{\textbf{Exemple.}~}
+\newcommand{\VuAnnale}{\textbf{Vu en annale :}~}
+\newcommand{\Attn}{\textbf{Attention.}~}
+% Tableau centré, petit corps, peu d'espace vertical
+\newenvironment{mtab}{\par\vspace{1pt}\begingroup\centering\small}{\par\endgroup\vspace{1pt}}
+% Résultat encadré dans un calcul
+\newcommand{\res}[1]{\fbox{$#1$}}
+
+% ---------- Local : schémas TikZ (même allure que les annales)
+\tikzset{
+  m2neu/.style={circle,draw=blue!40!black,fill=blue!8,minimum size=1.15cm,inner sep=0.5pt,font=\scriptsize,align=center},
+  m2del/.style={rectangle,rounded corners=2pt,draw=black!70,fill=gray!12,font=\scriptsize,inner sep=2.5pt},
+  m2poi/.style={font=\scriptsize,inner sep=1.5pt},
+  m2act/.style={rectangle,rounded corners=2pt,fill=gray!20,font=\tiny,inner sep=2pt}}
+% Réseau fil rouge : le contenu des cases est lu dans \vXa ... \vL, définis avant l'appel.
+% Étiquette de chaque poids près du neurone de départ, du côté où l'autre diagonale ne passe pas.
+\newcommand{\schemaFR}{%
+\begin{tikzpicture}[>=Stealth]
+  \node[m2neu] (x1) at (0,2.5) {$X=1$};
+  \node[m2neu] (x2) at (0,0) {$X=-1$};
+  \node[m2neu] (h1) at (3.1,2.5) {\vXa};
+  \node[m2neu] (h2) at (3.1,0) {\vXb};
+  \node[m2neu] (g1) at (6.2,2.5) {\vXc};
+  \node[m2neu] (g2) at (6.2,0) {\vXd};
+  \node[m2neu] (s) at (8.6,1.25) {\vXs};
+  \draw[->] (x1) -- node[m2poi,above,pos=0.45] {$w_1{=}0{,}5$} (h1);
+  \draw[->] (x1) -- node[m2poi,sloped,above,pos=0.22] {$w_2{=}{-}1$} (h2);
+  \draw[->] (x2) -- node[m2poi,sloped,below,pos=0.22] {$w_3{=}{-}0{,}5$} (h1);
+  \draw[->] (x2) -- node[m2poi,below,pos=0.45] {$w_4{=}1$} (h2);
+  \draw[->] (h1) -- node[m2poi,above,pos=0.45] {$w_5{=}3$} (g1);
+  \draw[->] (h1) -- node[m2poi,sloped,above,pos=0.22] {$w_6{=}{-}0{,}5$} (g2);
+  \draw[->] (h2) -- node[m2poi,sloped,below,pos=0.22] {$w_7{=}0{,}5$} (g1);
+  \draw[->] (h2) -- node[m2poi,below,pos=0.45] {$w_8{=}1$} (g2);
+  \draw[->] (g1) -- node[m2poi,sloped,above,pos=0.3] {$w_9{=}1$} (s);
+  \draw[->] (g2) -- node[m2poi,sloped,below,pos=0.3] {$w_{10}{=}{-}2$} (s);
+  \node[m2act,rotate=90] at (3.1,1.25) {$g=\tanh$};
+  \node[m2act,rotate=90] at (6.2,1.25) {$g=$ sigmoid};
+  \node[m2act,below=2pt of s] (lin) {$g=$ linéaire};
+  \node[m2del,above=2pt of h1] {\vDa};
+  \node[m2del,below=2pt of h2] {\vDb};
+  \node[m2del,above=2pt of g1] {\vDc};
+  \node[m2del,below=2pt of g2] {\vDd};
+  \node[m2del,above=2pt of s] {\vDs};
+  \node[m2del,below=3pt of lin] {\vL};
+\end{tikzpicture}}
+
+\begin{document}
+\fiche{M2}{Fiche méthode -- Propagation avant et arrière à la main}{Forward and backward pass by hand}
+
+\textit{Sources : annale 2025--2026, ex.~3 (7,5 points) ; rattrapage 05/2025, ex.~1 (8,5 points) ; fiche C2 (slides
+CH3 p.~7, contenu standard). À lire après C2. Renvois : « C2.7 » = fiche C2, énoncé n°7 ; « M2.5 » = méthode n°5 de
+cette fiche. Les exemples portent sur d'autres réseaux que ceux des annales.}
+
+\begin{methode}[Les réflexes]
+\begin{enumerate}
+  \item \textbf{Écrire $z$ avant $a$} pour chaque neurone ; garder les $z$, ils resservent (signe pour une ReLU).
+  \item \textbf{Garder 4 chiffres} : 4 décimales pour les $z$ et les $a$, 4 chiffres significatifs pour les $\delta$.
+  \item \textbf{Les $\delta$ se calculent de la droite vers la gauche}, avec les poids des flèches \textbf{sortantes},
+  puis on multiplie par la dérivée de l'activation du neurone lui-même.
+  \item \textbf{Contrôler avec les valeurs imprimées} sur le schéma (une activation, un $\Delta$).
+\end{enumerate}
+\end{methode}
+
+\section*{1. Boîte à outils}
+
+\textbf{Notations} (\renvoi{C2.4}{C2:notations}). $g$ : activation d'une couche ($\sigma$ dans C2) ; $\sigma$ : sigmoid ;
+« \emph{no intercept} » : sans biais.
+\begin{mtab}\renewcommand{\arraystretch}{1.12}\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}ll@{\hspace{22pt}}ll@{}}
+\toprule
+Annales & Fiches & Annales & Fiches\\
+\midrule
+$X$ (case « X = … ») & activation $a_j\lay{\ell}$ & $\Delta$ (rattrapage : $\delta$) &
+$\delta_j\lay{\ell}=\partial\Lc/\partial z_j\lay{\ell}$ (\renvoi{C2.5}{C2:delta})\\
+$z=\sum_iw_iX_i^{(\mathrm{prev})}$ & pré-activation $z_j\lay{\ell}$ & $w_0$, « intercept », « bias term » & biais $b_j\lay{\ell}$\\
+$g$ (« g = Sigmoid ») & $\sigma$ dans C2, $g$ ici & W1, …, W10 ; $W_{jk}$ & poids $w_{j\to k}$ de la flèche $j\to k$\\
+\bottomrule
+\end{tabular}
+\end{mtab}
+
+\noindent
+\begin{minipage}[t]{0.5\linewidth}
+\textbf{Activations} (\renvoi{C1.7}{C1:activations}, \renvoi{C2.8}{C2:derivees}).\par\vspace{2pt}
+{\small\renewcommand{\arraystretch}{1.2}\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Activation & $a=g(z)$ & $g'(z)$, avec $a$\\
+\midrule
+sigmoid $\sigma$ & $1/(1+e^{-z})$ & $a(1-a)$\\
+tanh & $(e^{z}-e^{-z})/(e^{z}+e^{-z})$ & $1-a^2$\\
+ReLU & $\max(0,z)$ & $1$ si $z>0$, sinon $0$\\
+linéaire & $z$ & $1$\\
+\bottomrule
+\end{tabular}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.48\linewidth}
+\textbf{Delta de sortie} (\renvoi{C2.9}{C2:sortie}).\par\vspace{2pt}
+{\small\renewcommand{\arraystretch}{1.2}\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Sortie & Perte $\Lc$ & $\delta\lay{L}=\partial\Lc/\partial z\lay{L}$\\
+\midrule
+linéaire & $\frac12(\yhat-y)^2$ & $\yhat-y$\\
+sigmoid & $\frac12(\yhat-y)^2$ & $(\yhat-y)\,\yhat(1-\yhat)$\\
+tanh & $\frac12(\yhat-y)^2$ & $(\yhat-y)(1-\yhat^2)$\\
+ReLU & $\frac12(\yhat-y)^2$ & $(\yhat-y)\,\1_{\{z\lay{L}>0\}}$\\
+sigmoid & binary cross-entropy & $\yhat-y$ \ (standard)\\
+\bottomrule
+\end{tabular}}
+\end{minipage}
+
+\medskip\noindent
+\begin{minipage}[c]{0.55\linewidth}
+\textbf{Valeurs repères} (à retrouver à la calculatrice).\par\vspace{2pt}
+{\small\renewcommand{\arraystretch}{1.1}\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+$z$ & $0$ & $1$ & $2$ & $4$\\
+\midrule
+$\sigma(z)$ & $0{,}5$ & $0{,}7311$ & $0{,}8808$ & $0{,}9820$\\
+$\sigma(-z)=1-\sigma(z)$ & $0{,}5$ & $0{,}2689$ & $0{,}1192$ & $0{,}0180$\\
+$\sigma'(z)=\sigma'(-z)$ & $0{,}25$ & $0{,}1966$ & $0{,}1050$ & $0{,}0177$\\
+$\tanh(z)=-\tanh(-z)$ & $0$ & $0{,}7616$ & $0{,}9640$ & $0{,}9993$\\
+$\tanh'(z)=\tanh'(-z)$ & $1$ & $0{,}4200$ & $0{,}0707$ & $0{,}0013$\\
+\bottomrule
+\end{tabular}}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.43\linewidth}\small
+\begin{itemize}[leftmargin=*]
+  \item Si $z$ vaut $0$, $\pm1$, $\pm2$ ou $\pm4$ : lire la valeur.
+  \item Sinon, encadrer : $\sigma(1{,}8)$ est entre $\sigma(1)$ et $\sigma(2)$.
+  \item $|z|$ grand : activation saturée, dérivée presque nulle.
+  \item Perte $(\yhat-y)^2$ sans le $\frac12$ : tous les $\delta$ sont doublés.
+\end{itemize}
+\end{minipage}
+
+\section*{2. Lire l'énoncé, propager vers l'avant}
+
+\begin{recette}[M2:schema]{Lire le schéma et le recopier en tableau « de $\to$ vers : poids »}
+\Quand dès la lecture de l'énoncé : un poids mal attribué fausse toute la suite. \Etapes
+\begin{enumerate}
+  \item \textbf{Couches et activations.} Entrées (leur « activation » est $x_i$), couches cachées, sortie ; neurones
+  numérotés de haut en bas ; activation de chaque couche (« g = … »).
+  \item \textbf{Biais.} « \emph{No intercept} » : $z=\sum$ poids $\times$ activation, sans terme $b_j$ ($w_0$).
+  \item \textbf{Poids.} Chaque étiquette appartient à \textbf{une} flèche et s'écrit près du neurone \textbf{de départ}.
+  Suivre chaque diagonale jusqu'à son arrivée : elles se croisent au milieu.
+  \item \textbf{Tableau.} Une ligne par neurone de départ : elle donne ses flèches \textbf{sortantes} (backward,
+  \ref{M2:cache}). Les cases qui visent un même neurone donnent ses flèches \textbf{entrantes} (forward, \ref{M2:forward}).
+  \item \textbf{Données.} Relever $x$, $y$, la perte et les valeurs \textbf{déjà imprimées}. Si la perte manque, écrire
+  sur la copie : « on prend $\Lc=\frac12(\yhat-y)^2$ ».
+\end{enumerate}
+
+\Ex (fil rouge de la fiche) Réseau 2--2--2--1 sans biais, $x=(1\,;-1)$, $y=1$, $\Lc=\frac12(\yhat-y)^2$ ; couche 1 : tanh,
+couche 2 : sigmoid, sortie : linéaire. Une activation est déjà imprimée.
+
+\noindent
+\begin{minipage}[c]{0.63\linewidth}\centering
+\def\vXa{$X=\dots$}\def\vXb{$X=$\\$-0{,}96$}\def\vXc{$X=\dots$}\def\vXd{$X=\dots$}\def\vXs{$X=\dots$}%
+\def\vDa{$\Delta=\dots$}\def\vDb{$\Delta=\dots$}\def\vDc{$\Delta=\dots$}\def\vDd{$\Delta=\dots$}%
+\def\vDs{$\Delta=\dots$}\def\vL{Loss $=\dots$}%
+\schemaFR
+\end{minipage}\hfill
+\begin{minipage}[c]{0.36\linewidth}\centering\footnotesize\renewcommand{\arraystretch}{1.2}\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lll@{}}
+\toprule
+de & \multicolumn{2}{l}{vers : poids}\\
+\midrule
+$x_1$ & $a_1\lay{1}$ : $w_1=0{,}5$ & $a_2\lay{1}$ : $w_2=-1$\\
+$x_2$ & $a_1\lay{1}$ : $w_3=-0{,}5$ & $a_2\lay{1}$ : $w_4=1$\\
+$a_1\lay{1}$ & $a_1\lay{2}$ : $w_5=3$ & $a_2\lay{2}$ : $w_6=-0{,}5$\\
+$a_2\lay{1}$ & $a_1\lay{2}$ : $w_7=0{,}5$ & $a_2\lay{2}$ : $w_8=1$\\
+$a_1\lay{2}$ & $\yhat$ : $w_9=1$ & \\
+$a_2\lay{2}$ & $\yhat$ : $w_{10}=-2$ & \\
+\bottomrule
+\end{tabular}
+\end{minipage}
+
+\smallskip
+\emph{Contrôle par la valeur imprimée.} $z_2\lay{1}=w_2x_1+w_4x_2=-1-1=-2$ et $\tanh(-2)=-0{,}9640$ : c'est le
+$-0{,}96$ imprimé. Avec $w_3$ lu à la place de $w_2$ : $\tanh(-1{,}5)=-0{,}9051$, l'erreur se verrait.
+
+\VuAnnale 2025--2026, ex.~3 : deux activations et un $\Delta$ sont imprimés. Rattrapage 05/2025, ex.~1 : perte non
+donnée ; quatre nombres empilés entre deux couches, de haut en bas : horizontale du haut, diagonale partant du haut,
+diagonale partant du bas, horizontale du bas.
+
+% À VÉRIFIER : annale 2025-2026, ex. 3 : le texte écrit x = (-2, 1), le schéma porte X = 1 (haut) et X = -2 (bas) ;
+% seule la lecture du schéma redonne l'activation imprimée sur le schéma (contrôlé à la calculatrice).
+\Attn Annale 2025--2026 : le texte écrit $x=(-2,1)$, le schéma porte $X=1$ en haut et $X=-2$ en bas. Tester les
+deux lectures sur le neurone imprimé : seule celle du schéma redonne sa valeur.
+\end{recette}
+
+\begin{recette}[M2:forward]{Forward pass, neurone par neurone, en tableau}
+\Quand « \emph{compute all activation values} », « \emph{propagate the input forward and fill the cells} ».
+
+\Etapes De gauche à droite, pour chaque neurone $j$ : $z_j=\sum_iw_{i\to j}\,a_i$ sur ses flèches \textbf{entrantes}
+($a_i=x_i$ pour la couche 1), puis $a_j=g(z_j)$ avec l'activation de sa couche (\renvoi{C2.3}{C2:forward}). Écrire
+chaque produit avec son signe ; reporter $a_j$ dans le neurone, garder $z_j$. « \emph{Recall the used expression} » :
+écrire cette formule et $\sigma(z)=1/(1+e^{-z})$.
+
+\Ex (fil rouge ; autre exemple : \renvoi{C2.11}{C2:ex})
+\begin{mtab}\renewcommand{\arraystretch}{1.1}\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Neurone & $z=\sum$ poids $\times$ activation précédente & $a=g(z)$\\
+\midrule
+$a_1\lay{1}$ & $w_1x_1+w_3x_2=(0{,}5)(1)+(-0{,}5)(-1)=1$ & $\tanh(1)=0{,}7616$\\
+$a_2\lay{1}$ & $w_2x_1+w_4x_2=(-1)(1)+(1)(-1)=-2$ & $\tanh(-2)=-0{,}9640$\\
+$a_1\lay{2}$ & $w_5a_1\lay{1}+w_7a_2\lay{1}=(3)(0{,}7616)+(0{,}5)(-0{,}9640)=1{,}8028$ & $\sigma(1{,}8028)=0{,}8585$\\
+$a_2\lay{2}$ & $w_6a_1\lay{1}+w_8a_2\lay{1}=(-0{,}5)(0{,}7616)+(1)(-0{,}9640)=-1{,}3448$ & $\sigma(-1{,}3448)=0{,}2067$\\
+$\yhat=a\lay{3}$ & $w_9a_1\lay{2}+w_{10}a_2\lay{2}=(1)(0{,}8585)+(-2)(0{,}2067)=0{,}4451$ & linéaire : $\yhat=0{,}4451$\\
+\bottomrule
+\end{tabular}
+\end{mtab}
+
+\VuAnnale question 1 des deux annales. \Attn Garder le signe d'une tanh négative.
+\end{recette}
+
+\begin{recette}[M2:calculatrice]{Calculer $\sigma$ et $\tanh$ à la calculatrice sans erreur}
+\Quand à chaque neurone sigmoid ou tanh. \Etapes
+\begin{enumerate}
+  \item \textbf{Sigmoid.} Taper \code{1 ÷ ( 1 + e\^{}( (-) z ) )} : parenthèses autour du dénominateur \emph{et} de
+  l'exposant, touche de signe \code{(-)}. Si $z<0$, l'exposant est positif : $\sigma(-1{,}3448)=1/(1+e^{+1{,}3448})$.
+  \item \textbf{Tanh.} Touche \code{tanh} (menu \code{hyp}), pas \code{tan}. Sinon $(e^{z}-e^{-z})/(e^{z}+e^{-z})$ avec
+  des parenthèses, ou $\tanh(z)=2\,\sigma(2z)-1$ (standard).
+  \item \textbf{Contrôle.} $\sigma(z)\in\,]0,1[$ et $\sigma(z)>0{,}5\iff z>0$ ; $\tanh(z)\in\,]{-1},1[$, du signe de $z$ ;
+  comparer aux valeurs repères. Enchaîner avec la mémoire (\code{Ans}), écrire 4 décimales.
+\end{enumerate}
+
+\Ex $\sigma(1{,}8028)$ : $e^{-1{,}8028}=0{,}1648$, puis $1/1{,}1648=0{,}8585$, entre $\sigma(1)=0{,}7311$ et
+$\sigma(2)=0{,}8808$. Sans la touche \code{tanh} :
+$\tanh(-2)=(e^{-2}-e^{2})/(e^{-2}+e^{2})=(0{,}1353-7{,}3891)/(0{,}1353+7{,}3891)=-7{,}2538/7{,}5244=-0{,}9640$.
+
+\Attn Sans parenthèses, \code{1 ÷ 1 + e\^{}(-z)} calcule $1+e^{-z}=1{,}1648>1$ : impossible. Avec le mauvais signe :
+$\sigma(+1{,}3448)=0{,}7933$ au lieu de $\sigma(-1{,}3448)=0{,}2067$ (leur somme vaut $1$).
+\end{recette}
+
+\section*{3. Passe arrière}
+
+\begin{recette}[M2:sortie]{Perte et delta du neurone de sortie}
+\Quand « \emph{compute the network output $\hat y$ and the loss} », « \emph{compute the delta at the last neuron} ».
+
+\Etapes Calculer $\yhat-y$ (prédiction moins cible), puis $\Lc=\frac12(\yhat-y)^2$, puis
+$\delta\lay{L}=\dpart{\Lc}{\yhat}\,g'\big(z\lay{L}\big)=(\yhat-y)\,g'\big(z\lay{L}\big)$ : ligne (sortie, perte) du tableau
+de la section~1 (\renvoi{C2.9}{C2:sortie}). Sortie ReLU : c'est le signe de $z\lay{L}$ qui décide (exemple \ref{M2:relu}).
+
+\Ex (fil rouge) $\yhat-y=0{,}4451-1=-0{,}5549$, donc $\Lc=\frac12(-0{,}5549)^2=\res{0{,}1540}$. Sortie linéaire :
+$g'=1$, donc $\delta\lay{3}=\yhat-y=\res{-0{,}5549}$. Avec une sortie sigmoid, on multiplierait par $\yhat(1-\yhat)$ :
+$\delta\lay{L}$ est $\partial\Lc/\partial z\lay{L}$, il ne vaut $\yhat-y$ que si $g'\big(z\lay{L}\big)=1$.
+
+\VuAnnale sortie ReLU, perte donnée (2025--2026) ; sortie sigmoid, perte à poser (rattrapage).
+\end{recette}
+
+\begin{recette}[M2:cache]{Delta d'un neurone caché}
+\Quand « \emph{propagate it backward to all neurons} », « \emph{compute all numerical values of $\Delta$} ».
+
+\Etapes De droite à gauche : dernière couche cachée d'abord. Pour le neurone $j$ (\renvoi{C2.7}{C2:scalaire}) :
+\begin{enumerate}
+  \item sur ses flèches \textbf{sortantes}, $S_j=\sum_k\delta_k\,w_{j\to k}$ : delta du neurone d'arrivée $\times$ poids
+  de la flèche ;
+  \item $\delta_j=S_j\times g'(z_j)$, dérivée de \textbf{sa propre} activation : $a_j(1-a_j)$, $1-a_j^2$ ou
+  $\1_{\{z_j>0\}}$.
+\end{enumerate}
+
+\Ex (fil rouge)
+\begin{mtab}\renewcommand{\arraystretch}{1.1}\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}llll@{}}
+\toprule
+Neurone & $S_j=\sum_k\delta_k\,w_{j\to k}$ & $g'(z_j)$ & $\delta_j$\\
+\midrule
+$a_1\lay{2}$ & $\delta\lay{3}w_9=(-0{,}5549)(1)=-0{,}5549$ & $0{,}8585\times0{,}1415=0{,}1215$ & $-0{,}06742$\\
+$a_2\lay{2}$ & $\delta\lay{3}w_{10}=(-0{,}5549)(-2)=1{,}110$ & $0{,}2067\times0{,}7933=0{,}1640$ & $0{,}1820$\\
+$a_1\lay{1}$ & $\delta_1\lay{2}w_5+\delta_2\lay{2}w_6=(-0{,}06742)(3)+(0{,}1820)(-0{,}5)=-0{,}2933$ &
+$1-0{,}7616^2=0{,}4200$ & $-0{,}1232$\\
+$a_2\lay{1}$ & $\delta_1\lay{2}w_7+\delta_2\lay{2}w_8=(-0{,}06742)(0{,}5)+(0{,}1820)(1)=0{,}1483$ &
+$1-0{,}9640^2=0{,}0707$ & $0{,}01048$\\
+\bottomrule
+\end{tabular}
+\end{mtab}
+\VuAnnale question 3 de l'annale 2025--2026, question 2 du rattrapage.
+\Attn Ce sont les poids des flèches sortantes, pas ceux qui ont servi à calculer $z_j$. Les entrées n'ont pas de delta.
+\end{recette}
+
+\begin{recette}[M2:demo]{Démontrer une formule de delta}
+\Quand « \emph{Demonstrate these analytical expressions} » (annale 2025--2026, ex.~3, question 2).
+
+\Etapes Modèle à recopier, avec les notations de l'énoncé ($\Delta$ pour $\delta$, $X$ pour $a$) :
+\begin{enumerate}
+  \item \textbf{Notations.} « Neurone $j$ de la couche $\ell$ : pré-activation $z_j\lay{\ell}$, activation
+  $a_j\lay{\ell}=g\big(z_j\lay{\ell}\big)$, $\delta_j\lay{\ell}=\partial\Lc/\partial z_j\lay{\ell}$. Le poids de la flèche
+  $j\to k$ est $w_{jk}\lay{\ell+1}$ ; sans biais, $z_k\lay{\ell+1}=\sum_jw_{jk}\lay{\ell+1}\,a_j\lay{\ell}$. »
+  \item \textbf{Couche de sortie.} « $\Lc$ ne dépend de $z\lay{L}$ que par $\yhat=g\big(z\lay{L}\big)$, et
+  $\Lc=\frac12(\yhat-y)^2$ donne $\partial\Lc/\partial\yhat=\yhat-y$. Par la règle de la chaîne :
+  $\delta\lay{L}=\dpart{\Lc}{\yhat}\cdot\dpart{\yhat}{z\lay{L}}=(\yhat-y)\,g'\big(z\lay{L}\big)$. »
+  \item \textbf{Couche cachée.} « $\Lc$ ne dépend de $z_j\lay{\ell}$ que par $a_j\lay{\ell}$, qui n'intervient que dans
+  les $z_k\lay{\ell+1}$ de la couche suivante. Par la règle de la chaîne, en sommant sur ces neurones $k$ :
+  \[
+    \delta_j\lay{\ell}=\dpart{\Lc}{z_j\lay{\ell}}
+    =\sum_k\underbrace{\dpart{\Lc}{z_k\lay{\ell+1}}}_{\delta_k\lay{\ell+1}}\cdot
+    \underbrace{\dpart{z_k\lay{\ell+1}}{a_j\lay{\ell}}}_{w_{jk}\lay{\ell+1}}\cdot
+    \underbrace{\dpart{a_j\lay{\ell}}{z_j\lay{\ell}}}_{g'(z_j\lay{\ell})}
+    =\Big(\sum_k\delta_k\lay{\ell+1}\,w_{jk}\lay{\ell+1}\Big)\,g'\big(z_j\lay{\ell}\big).
+  \]
+  Premier facteur : définition de $\delta_k\lay{\ell+1}$. Deuxième : dans $z_k\lay{\ell+1}=\sum_iw_{ik}\lay{\ell+1}a_i\lay{\ell}$,
+  seul le terme $i=j$ contient $a_j\lay{\ell}$. Troisième : $a_j\lay{\ell}=g\big(z_j\lay{\ell}\big)$ ; il sort de la somme. »
+  \item \textbf{Activation de l'énoncé.} Remplacer $g'$ et justifier la dérivée en une ligne :
+  \begin{itemize}
+    \item sigmoid : $\sigma'(z)=\frac{e^{-z}}{(1+e^{-z})^2}=\sigma(z)\big(1-\sigma(z)\big)$, d'où
+    $\delta_j=\big(\sum_k\delta_k\,w_{jk}\big)\,a_j(1-a_j)$ ;
+    \item tanh : $\tanh'=\frac{\cosh^2-\sinh^2}{\cosh^2}=1-\tanh^2$, d'où
+    $\delta_j=\big(\sum_k\delta_k\,w_{jk}\big)\,(1-a_j^2)$ ;
+    \item ReLU : $g(z)=z$ si $z>0$, $0$ sinon, donc $g'(z)=\1_{\{z>0\}}$ (convention $g'(0)=0$) et, en sortie,
+    $\delta\lay{L}=(\yhat-y)\,\1_{\{z\lay{L}>0\}}$ ; linéaire : $g'=1$.
+  \end{itemize}
+\end{enumerate}
+
+\VuAnnale 2025--2026, ex.~3 ; preuve du cours : \renvoi{C2.6}{C2:bp}, \renvoi{C2.8}{C2:derivees}.
+\Attn Dans l'annale, $W_{jk}$ est le poids de la flèche $j\to k$ ; le facteur $1-X_j^2$ ou $X_j(1-X_j)$ multiplie
+\textbf{toute} la somme.
+\end{recette}
+
+\begin{recette}[M2:gradients]{Gradients des poids et une étape de descente de gradient}
+\Quand si l'on demande $\partial\Lc/\partial w$ ou les nouveaux poids pour un \emph{learning rate} $\eta$. Les deux annales
+s'arrêtent aux $\delta$ ; c'est la suite de l'algorithme (\renvoi{C2.6}{C2:bp}, slides CH3 p.~7). \Etapes
+\begin{enumerate}
+  \item Flèche $i\to j$ : $\partial\Lc/\partial w_{i\to j}=\delta_j\,a_i$, delta \textbf{d'arrivée} $\times$ activation
+  \textbf{de départ} ($x_i$ en couche 1).
+  \item Mise à jour : $w_{i\to j}\leftarrow w_{i\to j}-\eta\,\delta_j\,a_i$ pour tous les poids, avec les \textbf{anciens}
+  $\delta$ et $a$.
+\end{enumerate}
+
+\Ex (fil rouge, $\eta=0{,}1$ ; gradients à 3 chiffres significatifs)
+\begin{mtab}\setlength{\tabcolsep}{3.2pt}\renewcommand{\arraystretch}{1.08}\footnotesize
+\begin{tabular}{@{}lrrrrrrrrrr@{}}
+\toprule
+ & $w_1$ & $w_2$ & $w_3$ & $w_4$ & $w_5$ & $w_6$ & $w_7$ & $w_8$ & $w_9$ & $w_{10}$\\
+\midrule
+$\delta_j\,a_i$ & $\delta_1\lay{1}x_1$ & $\delta_2\lay{1}x_1$ & $\delta_1\lay{1}x_2$ & $\delta_2\lay{1}x_2$ &
+$\delta_1\lay{2}a_1\lay{1}$ & $\delta_2\lay{2}a_1\lay{1}$ & $\delta_1\lay{2}a_2\lay{1}$ & $\delta_2\lay{2}a_2\lay{1}$ &
+$\delta\lay{3}a_1\lay{2}$ & $\delta\lay{3}a_2\lay{2}$\\
+$\partial\Lc/\partial w$ & $-0{,}123$ & $0{,}0105$ & $0{,}123$ & $-0{,}0105$ & $-0{,}0513$ & $0{,}139$ & $0{,}0650$ &
+$-0{,}175$ & $-0{,}476$ & $-0{,}115$\\
+ancien $w$ & $0{,}5$ & $-1$ & $-0{,}5$ & $1$ & $3$ & $-0{,}5$ & $0{,}5$ & $1$ & $1$ & $-2$\\
+nouveau $w$ & $0{,}5123$ & $-1{,}00105$ & $-0{,}5123$ & $1{,}00105$ & $3{,}00513$ & $-0{,}5139$ & $0{,}4935$ &
+$1{,}0175$ & $1{,}0476$ & $-1{,}9885$\\
+\bottomrule
+\end{tabular}
+\end{mtab}
+Par exemple $\partial\Lc/\partial w_8=\delta_2\lay{2}\,a_2\lay{1}=(0{,}1820)(-0{,}9640)=-0{,}175$ et
+$w_8\leftarrow1-0{,}1\times(-0{,}175)=1{,}0175$. Contrôle : avec les nouveaux poids, $\yhat=0{,}5040$ et
+$\Lc=0{,}1230<0{,}1540$, la perte a baissé.
+\end{recette}
+
+\section*{4. Contrôler, présenter ; cas de la sortie ReLU}
+
+\begin{recette}[M2:controles]{Contrôles en fin de calcul}
+\Quand avant de recopier les valeurs sur le schéma. \Etapes
+\begin{enumerate}
+  \item \textbf{Signe en sortie.} $\delta\lay{L}$ a le signe de $\yhat-y$, ou vaut $0$ (ReLU éteinte) ; ici $\yhat<y$ et
+  $\delta\lay{3}<0$.
+  \item \textbf{Delta caché.} $0\le g'\le1$ ($\le0{,}25$ pour une sigmoid) : $\delta_j$ a le signe de $S_j$ et
+  $|\delta_j|\le|S_j|$. Activation saturée : $g'$ presque nul, $\delta$ petit (\renvoi{C2.12}{C2:vanishing} ; fil rouge :
+  $z_2\lay{1}=-2$, $g'=0{,}0707$).
+  \item \textbf{ReLU.} $z_j\le0$ : $\delta_j=0$. Tout ce qui, en amont, ne passe que par $j$ est nul aussi ; si $j$ est le
+  neurone de sortie, \textbf{tous} les $\delta$ sont nuls (\renvoi{C2.13}{C2:relu-mort}, exemple \ref{M2:relu}).
+  \item \textbf{Valeurs imprimées.} Un $\Delta$ ou un $X$ déjà rempli sur le schéma doit être retrouvé.
+  \item \textbf{Autre chemin} (standard). $\delta_j=\delta\lay{L}\times{}$(somme, sur les chemins de $j$ à la sortie,
+  du produit des poids du chemin et des $g'$ des neurones traversés)${}\times g'(z_j)$.
+\end{enumerate}
+
+\Ex (fil rouge) Deux chemins partent de $a_1\lay{1}$. Par $a_1\lay{2}$ : $w_5\,g'\big(z_1\lay{2}\big)\,w_9=(3)(0{,}1215)(1)=0{,}3645$.
+Par $a_2\lay{2}$ : $w_6\,g'\big(z_2\lay{2}\big)\,w_{10}=(-0{,}5)(0{,}1640)(-2)=0{,}1640$. Donc
+$\delta_1\lay{1}=(-0{,}5549)(0{,}3645+0{,}1640)(0{,}4200)=-0{,}1232$, comme en \ref{M2:cache}.
+\end{recette}
+
+\begin{recette}[M2:copie]{Présenter la copie}
+\Quand tout au long de l'exercice ; l'annale 2025--2026 l'exige dans ses consignes. \Etapes
+\begin{enumerate}
+  \item Pour chaque valeur : \textbf{formule littérale}, \textbf{application numérique}, \textbf{résultat encadré}.
+  \item Écrire ce que l'énoncé ne dit pas : la perte retenue, la convention $g'(0)=0$ pour la ReLU.
+  \item Reporter \textbf{toutes} les valeurs finales sur le schéma ($X$, $\Delta$, perte) ; les calculs détaillés
+  vont dans les cadres. Une case $\Delta=0$ se justifie en une phrase, elle ne reste pas vide.
+\end{enumerate}
+
+\Ex (fil rouge) Schéma complété et tableau récapitulatif.\par\nopagebreak
+\noindent
+\begin{minipage}[c]{0.625\linewidth}\centering
+\def\vXa{$X=$\\$0{,}7616$}\def\vXb{$X=$\\$-0{,}9640$}\def\vXc{$X=$\\$0{,}8585$}\def\vXd{$X=$\\$0{,}2067$}%
+\def\vXs{$X=\yhat=$\\$0{,}4451$}%
+\def\vDa{$\Delta=-0{,}1232$}\def\vDb{$\Delta=0{,}01048$}\def\vDc{$\Delta=-0{,}06742$}\def\vDd{$\Delta=0{,}1820$}%
+\def\vDs{$\Delta=-0{,}5549$}\def\vL{Loss $=0{,}1540$}%
+\schemaFR
+\end{minipage}\hfill
+\begin{minipage}[c]{0.37\linewidth}\centering\small\renewcommand{\arraystretch}{1.15}\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Neurone & $z$ & $a=g(z)$ & $\delta$\\
+\midrule
+$a_1\lay{1}$ & $1$ & $0{,}7616$ & $-0{,}1232$\\
+$a_2\lay{1}$ & $-2$ & $-0{,}9640$ & $0{,}01048$\\
+$a_1\lay{2}$ & $1{,}8028$ & $0{,}8585$ & $-0{,}06742$\\
+$a_2\lay{2}$ & $-1{,}3448$ & $0{,}2067$ & $0{,}1820$\\
+$\yhat$ & $0{,}4451$ & $0{,}4451$ & $-0{,}5549$\\
+\bottomrule
+\end{tabular}
+\end{minipage}
+\end{recette}
+
+\begin{exemple}[cas d'examen, sortie ReLU : $z>0$, puis $z\le0$]\label{M2:relu}
+Réseau 2--2--1 sans biais, $x=(2\,;1)$, $y=1$, $\Lc=\frac12(\yhat-y)^2$ ; couche cachée sigmoid, sortie ReLU.
+
+\noindent
+\begin{minipage}[c]{0.36\linewidth}\centering
+\begin{tikzpicture}[>=Stealth]
+  \node[m2neu] (x1) at (0,2.1) {$X=2$};
+  \node[m2neu] (x2) at (0,0) {$X=1$};
+  \node[m2neu] (h1) at (2.7,2.1) {$a_1$};
+  \node[m2neu] (h2) at (2.7,0) {$a_2$};
+  \node[m2neu] (s) at (4.9,1.05) {$\yhat$};
+  \draw[->] (x1) -- node[m2poi,above,pos=0.45] {$1$} (h1);
+  \draw[->] (x1) -- node[m2poi,sloped,above,pos=0.22] {$0{,}5$} (h2);
+  \draw[->] (x2) -- node[m2poi,sloped,below,pos=0.22] {$-2$} (h1);
+  \draw[->] (x2) -- node[m2poi,below,pos=0.45] {$1$} (h2);
+  \draw[->] (h1) -- node[m2poi,sloped,above,pos=0.4] {$3$} (s);
+  \draw[->] (h2) -- node[m2poi,sloped,below,pos=0.4] {$-1$} (s);
+  \node[m2act,rotate=90] at (2.7,1.05) {$g=$ sigmoid};
+  \node[m2act,below=2pt of s] {$g=$ ReLU};
+\end{tikzpicture}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.63\linewidth}\raggedright
+\textbf{Forward.} $z_1=(1)(2)+(-2)(1)=0$, $a_1=\sigma(0)=0{,}5$ ;\\
+$z_2=(0{,}5)(2)+(1)(1)=2$, $a_2=\sigma(2)=0{,}8808$ ;\\
+$z_s=(3)(0{,}5)+(-1)(0{,}8808)=0{,}6192>0$, donc $\yhat=0{,}6192$ ;\\
+$\Lc=\frac12(0{,}6192-1)^2=\frac12(-0{,}3808)^2=0{,}07250$.
+
+\textbf{Backward.} $z_s>0$, donc $\delta_s=\yhat-y=-0{,}3808$ ;\\
+$\delta_1=\delta_s\times3\times a_1(1-a_1)=(-0{,}3808)(3)(0{,}25)=-0{,}2856$ ;\\
+$\delta_2=\delta_s\times(-1)\times a_2(1-a_2)=(0{,}3808)(0{,}8808\times0{,}1192)=0{,}03998$.
+\end{minipage}
+
+\smallskip
+\textbf{Ce qui change si $z_s\le0$.} Avec le poids $0{,}5$ au lieu de $3$ sur la flèche $a_1\to\yhat$ :
+$z_s=0{,}25-0{,}8808=-0{,}6308\le0$, donc $\yhat=\relu(z_s)=0$ et $\Lc=\frac12(0-1)^2=0{,}5$. Alors
+$\delta_s=(\yhat-y)\,\1_{\{z_s>0\}}=0$, puis $\delta_1=\delta_2=0$ : \textbf{toute la passe arrière s'annule}, aucun
+poids ne serait modifié alors que la perte n'est pas nulle. Sur la copie : remplir les activations et la perte, puis
+écrire $\Delta=0$ partout avec la phrase «~$z\lay{L}\le0$, donc $\1_{\{z\lay{L}>0\}}=0$~». Une ReLU éteinte dans une
+couche \emph{cachée} n'annule que son propre $\delta$.
+\end{exemple}
+
+\section*{Synthèse : type de question $\to$ méthode}
+
+{\small\renewcommand{\arraystretch}{1.08}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{7.9cm}Xl@{}}
+\toprule
+Question & Méthode & Annale\\
+\midrule
+Schéma, poids sur les flèches, « \emph{no intercept} » & Tableau « de $\to$ vers » (\ref{M2:schema}) & les deux\\
+« \emph{Compute all activation values} », « \emph{fill the cells} » & $z$ puis $a=g(z)$ (\ref{M2:forward},
+\ref{M2:calculatrice}) & les deux\\
+« \emph{Compute the loss} », « \emph{delta at the last neuron} » & $\frac12(\yhat-y)^2$ ; $(\yhat-y)\,g'(z\lay{L})$
+(\ref{M2:sortie}) & les deux\\
+« \emph{Demonstrate these analytical expressions} » & Règle de la chaîne, trois facteurs (\ref{M2:demo}) & 2025--2026\\
+« \emph{Propagate it backward to all neurons} » & Flèches sortantes, puis $\times\,g'(z_j)$ (\ref{M2:cache}) & les deux\\
+Sortie ReLU & Signe de $z\lay{L}$ ; $\le0$ : tous les $\Delta$ nuls (\ref{M2:relu}) & 2025--2026\\
+Gradient d'un poids, nouveaux poids & $\delta_j\,a_i$, puis $w-\eta\,\delta_j\,a_i$ (\ref{M2:gradients}) & non posé\\
+Vérifier, remplir les cases du schéma & Contrôles (\ref{M2:controles}), copie (\ref{M2:copie}) & les deux\\
+\bottomrule
+\end{tabularx}}
+
+\begin{piege}
+\begin{itemize}
+  \item \textbf{Mauvaise flèche} : l'étiquette d'une diagonale se lit près du neurone de départ.
+  \item \textbf{Poids entrants au lieu des sortants} dans un $\delta$ caché ; \textbf{$g'(z_j)$ oublié}.
+  \item \textbf{Dérivée calculée avec $z$} : c'est $a(1-a)$ et $1-a^2$, avec l'activation ; et $1-a^2\ne(1-a)^2$.
+  \item \textbf{Signe} : $\yhat-y$, pas $y-\yhat$ ; ne pas perdre le signe d'une activation tanh négative.
+  \item \textbf{ReLU} : la dérivée se teste sur $z$ ; elle vaut $0$ pour $z\le0$, y compris en $0$.
+  \item \textbf{Calculatrice} : parenthèses du dénominateur, signe de l'exposant, \code{tan} au lieu de \code{tanh}.
+  \item \textbf{Arrondir trop tôt} : $a=-0{,}96$ au lieu de $-0{,}9640$ donne $1-a^2=0{,}0784$ au lieu de $0{,}0707$.
+\end{itemize}
+\end{piege}
+
+\end{document}

@@ -1,0 +1,383 @@
+\documentclass[11pt,a4paper]{article}
+\input{../preambule.tex}
+% Styles TikZ locaux (schéma de l'exemple chiffré)
+\tikzset{
+  c2neu/.style={circle,draw,fill=blue!6,minimum size=1.25cm,inner sep=1pt,font=\footnotesize,align=center},
+  c2ent/.style={rectangle,draw,fill=gray!10,minimum size=0.8cm,inner sep=3pt,font=\footnotesize},
+  c2del/.style={rectangle,rounded corners=2pt,draw=red!60!black,fill=red!4,font=\scriptsize,inner sep=2.5pt},
+  c2poi/.style={font=\scriptsize,fill=white,inner sep=1pt}}
+% Tableau centré avec moins d'espace vertical que l'environnement center (macro locale)
+\newenvironment{c2tab}{\par\vspace{2pt}\begingroup\centering\small}{\par\endgroup\vspace{2pt}}
+\begin{document}
+\fiche{C2}{Rétropropagation du gradient}{Backpropagation}
+
+% À VÉRIFIER : les slides du chapitre 2 ne sont pas dans lectures/ ; réaligner la fiche (notations, ordre, preuves) dès qu'ils y sont.
+\textit{Sources : slides CH3, p.~5, 7, 59, 71 (numéros des slides) ; annale 2025--2026, ex.~3 et QCM 4, 11, 14 ;
+rattrapage 05/2025, ex.~1.
+Slides du chapitre 2 absents du dossier : fiche rédigée à partir du rappel des slides CH3 (p.~7), des annales et du contenu
+standard ; à réaligner quand les slides seront ajoutés.}
+
+\section*{1. But : calculer le gradient de la perte}
+
+Entraîner un réseau, c'est minimiser $\Lc(\theta)=\frac1N\sum_{i=1}^N\ell\big(h_\theta(x_i),y_i\big)$ par descente de
+gradient, $\theta\leftarrow\theta-\eta\,\nabla_\theta\Lc(\theta)$ avec $\eta>0$ le \emph{learning rate} (slides CH3, p.~5).
+La rétropropagation (\emph{backpropagation}) est l'algorithme qui calcule $\nabla_\theta\Lc$, c'est-à-dire
+$\partial\Lc/\partial w$ pour \textbf{chaque} poids et chaque biais, par la règle de la chaîne (annale 2025--2026, QCM 11) ;
+elle ne modifie pas les poids, c'est la descente de gradient qui le fait ensuite.
+Comme $\nabla_\theta\Lc=\frac1N\sum_i\nabla_\theta\,\ell\big(h_\theta(x_i),y_i\big)$ (p.~59), on traite un exemple $(x,y)$
+puis on moyenne sur le batch : \emph{dans toute la fiche, $\Lc$ est la perte d'un seul exemple}, $\Lc=\ell(\yhat,y)$,
+$\yhat=h_\theta(x)$.
+
+\begin{proposition}[règle de la chaîne, rappel standard]\label{C2:chaine}
+(a) Si $\Lc=f(v)$ et $v=g(u)$, avec $f,g$ dérivables :
+$\dpart{\Lc}{u}=\dpart{\Lc}{v}\cdot\dpart{v}{u}$.
+(b) Si $\Lc$ ne dépend de $u$ qu'à travers plusieurs intermédiaires $v_1(u),\dots,v_m(u)$ (fonctions différentiables) :
+$\displaystyle\dpart{\Lc}{u}=\sum_{k=1}^m\dpart{\Lc}{v_k}\cdot\dpart{v_k}{u}$.
+
+La slide (p.~7) l'écrit symboliquement, couche par couche,
+$\dpart{\Lc}{a\lay{\ell}}=\dpart{\Lc}{a\lay{\ell+1}}\,\dpart{a\lay{\ell+1}}{a\lay{\ell}}$ :
+« \emph{each layer's gradient depends on the next layer's gradient} ». Pour des vecteurs, c'est la somme (b).
+\end{proposition}
+
+\begin{remarque}[pourquoi de la sortie vers l'entrée]\label{C2:sens}
+La perte ne dépend d'une couche $\ell$ qu'à travers la couche $\ell+1$ : gradient en $\ell$ $=$ gradient en $\ell+1$
+$\times$ dérivée locale. Le seul gradient connu directement est celui de la sortie : on part de là. Chaque gradient
+intermédiaire est calculé \textbf{une fois} et réutilisé par toute la couche précédente : \textbf{un seul passage arrière}
+donne toutes les dérivées. Les dérivées locales se calculent aux valeurs du \emph{forward pass} : le faire d'abord et
+\textbf{garder les $z$ et les $a$}.
+\end{remarque}
+
+\section*{2. Forward pass et notations}
+
+\begin{definition}[réseau \emph{fully connected}, \emph{forward pass} ; slides CH3 p.~7]\label{C2:forward}
+Réseau à $L$ couches, la couche $\ell$ ayant $n_\ell$ neurones ($n_0$ : dimension de l'entrée), de paramètres
+$\theta=\{W\lay{\ell},b\lay{\ell}\}_{\ell=1}^L$ avec $W\lay{\ell}\in\R^{n_\ell\times n_{\ell-1}}$, $b\lay{\ell}\in\R^{n_\ell}$.
+On pose $a\lay{0}=x$, puis pour $\ell=1,\dots,L$ (la sortie est $a\lay{L}=h_\theta(x)=\yhat$) :
+\[
+  z\lay{\ell}=W\lay{\ell}a\lay{\ell-1}+b\lay{\ell},\quad a\lay{\ell}=\sigma\big(z\lay{\ell}\big),
+  \qquad\text{i.e.}\quad
+  z_j\lay{\ell}=\sum_{i=1}^{n_{\ell-1}}W_{ji}\lay{\ell}\,a_i\lay{\ell-1}+b_j\lay{\ell},\quad a_j\lay{\ell}=\sigma\big(z_j\lay{\ell}\big).
+\]
+$z\lay{\ell}$ est la \emph{pré-activation}, $a\lay{\ell}$ l'\emph{activation} ; $\sigma$ agit composante par composante et
+peut changer d'une couche à l'autre. $W_{ji}\lay{\ell}$ est le poids de la flèche du neurone $i$ (couche $\ell-1$) vers
+le neurone $j$ (couche $\ell$) : ligne $=$ arrivée, colonne $=$ départ.
+\end{definition}
+
+\begin{remarque}[notation des annales]\label{C2:notations}
+Les annales dessinent le réseau et notent autrement les mêmes objets :
+\begin{c2tab}\renewcommand{\arraystretch}{1.12}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Slides CH3 (cette fiche) & Annales & Sens\\
+\midrule
+$a_j\lay{\ell}$ & $X$, $X_j\lay{\ell}$ (case « X = … » dans le neurone) & activation $=$ sortie du neurone\\
+$z_j\lay{\ell}$ & $z=\sum_i w_iX_i^{(\mathrm{prev})}$ & pré-activation (somme pondérée)\\
+$\sigma$ & $g$ (« g = Sigmoid »), $f$ (QCM 14) & fonction d'activation\\
+$\delta_j\lay{\ell}$ & $\Delta$ (2025--2026), $\delta$ (rattrapage) & terme d'erreur $\partial\Lc/\partial z$ (Déf.~\ref{C2:delta})\\
+$b_j\lay{\ell}$ & $w_0$, « intercept », « bias term » & biais\\
+$W_{ji}\lay{\ell}$ & W1, …, W10 écrits sur les flèches & poids\\
+$a\lay{0}=x$ ; $a\lay{L}=\yhat$ & $X$ des neurones d'entrée ; de sortie & entrée ; prédiction\\
+\bottomrule
+\end{tabular}
+\end{c2tab}
+« \emph{No intercept} » : $b\lay{\ell}=0$ partout, donc $z_j=\sum_iw_{i\to j}\,a_i$ et il n'y a pas de gradient de biais à calculer.
+\end{remarque}
+
+\section*{3. Les deltas et les quatre équations de la rétropropagation}
+
+\begin{definition}[terme d'erreur, \emph{delta}]\label{C2:delta}
+Pour un exemple $(x,y)$ et une couche $\ell\in\{1,\dots,L\}$ :
+\[
+  \delta\lay{\ell}:=\dpart{\Lc}{z\lay{\ell}}\in\R^{n_\ell},\qquad\text{i.e.}\quad
+  \delta_j\lay{\ell}=\dpart{\Lc}{z_j\lay{\ell}}\quad(j=1,\dots,n_\ell).
+\]
+On dérive par rapport à la \textbf{pré-activation} $z$, pas par rapport à l'activation $a$
+(annale : « $\Delta=\frac{\partial L}{\partial z}$ »).
+\end{definition}
+
+\begin{theoreme}[équations de la rétropropagation ; slides CH3 p.~7]\label{C2:bp}
+Dans le réseau de la Déf.~\ref{C2:forward}, on suppose $\sigma$ dérivable aux points $z_j\lay{\ell}$ atteints et la perte
+$\Lc=\ell(a\lay{L},y)$ dérivable par rapport à $a\lay{L}$. Alors, pour un exemple $(x,y)$ :
+\begin{align}
+  \delta\lay{L}&=\dpart{\Lc}{a\lay{L}}\had\sigma'\big(z\lay{L}\big) &&\text{(couche de sortie)}\tag{BP1}\label{C2:bp1}\\
+  \delta\lay{\ell}&=\big(W\lay{\ell+1}\big)\T\delta\lay{\ell+1}\had\sigma'\big(z\lay{\ell}\big),\quad \ell=L-1,\dots,1
+     &&\text{(récurrence arrière)}\tag{BP2}\label{C2:bp2}\\
+  \nabla_{W\lay{\ell}}\Lc&=\delta\lay{\ell}\big(a\lay{\ell-1}\big)\T &&\text{(gradient des poids)}\tag{BP3}\label{C2:bp3}\\
+  \nabla_{b\lay{\ell}}\Lc&=\delta\lay{\ell} &&\text{(gradient des biais)}\tag{BP4}\label{C2:bp4}
+\end{align}
+$\had$ : produit terme à terme ; $\sigma'$ : dérivée de l'activation \emph{de la couche concernée} ;
+$\delta\lay{\ell}(a\lay{\ell-1})\T$ : matrice $n_\ell\times n_{\ell-1}$, comme $W\lay{\ell}$.
+\end{theoreme}
+
+\begin{proof}
+On fixe l'exemple $(x,y)$ ; les dérivées sont prises aux valeurs du passage avant, composante par composante.
+
+\emph{\eqref{C2:bp1} Couche de sortie.} $\Lc$ ne dépend de $z_j\lay{L}$ qu'à travers $a_j\lay{L}=\sigma(z_j\lay{L})$
+(l'activation agit composante par composante). Par la règle de la chaîne (\ref{C2:chaine}.a) :
+\[
+  \delta_j\lay{L}=\dpart{\Lc}{z_j\lay{L}}=\dpart{\Lc}{a_j\lay{L}}\cdot\dpart{a_j\lay{L}}{z_j\lay{L}}
+  =\dpart{\Lc}{a_j\lay{L}}\;\sigma'\big(z_j\lay{L}\big).
+\]
+\emph{\eqref{C2:bp2} Récurrence.} Soit $\ell<L$ et $j$ un neurone de la couche $\ell$. Le réseau est \emph{feedforward} :
+$z_j\lay{\ell}$ n'agit sur $\Lc$ qu'à travers les pré-activations $z_1\lay{\ell+1},\dots,z_{n_{\ell+1}}\lay{\ell+1}$ de la
+couche suivante. Par la règle de la chaîne (\ref{C2:chaine}.b) :
+\[
+  \delta_j\lay{\ell}=\dpart{\Lc}{z_j\lay{\ell}}
+  =\sum_{k=1}^{n_{\ell+1}}\dpart{\Lc}{z_k\lay{\ell+1}}\cdot\dpart{z_k\lay{\ell+1}}{z_j\lay{\ell}}
+  =\sum_{k=1}^{n_{\ell+1}}\delta_k\lay{\ell+1}\,\dpart{z_k\lay{\ell+1}}{z_j\lay{\ell}}.
+\]
+Or $z_k\lay{\ell+1}=\sum_iW_{ki}\lay{\ell+1}\,\sigma\big(z_i\lay{\ell}\big)+b_k\lay{\ell+1}$ : seul le terme $i=j$ dépend
+de $z_j\lay{\ell}$, donc $\dpart{z_k\lay{\ell+1}}{z_j\lay{\ell}}=W_{kj}\lay{\ell+1}\,\sigma'\big(z_j\lay{\ell}\big)$.
+Le facteur $\sigma'(z_j\lay{\ell})$ ne dépend pas de $k$ et sort de la somme :
+\[
+  \delta_j\lay{\ell}=\Big(\sum_{k=1}^{n_{\ell+1}}W_{kj}\lay{\ell+1}\,\delta_k\lay{\ell+1}\Big)\,\sigma'\big(z_j\lay{\ell}\big)
+  =\Big[\big(W\lay{\ell+1}\big)\T\delta\lay{\ell+1}\Big]_j\,\sigma'\big(z_j\lay{\ell}\big),
+\]
+car $\sum_kW_{kj}\,\delta_k$ est la composante $j$ de $W\T\delta$.
+
+\emph{\eqref{C2:bp3} Poids.} Le poids $W_{ji}\lay{\ell}$ n'apparaît que dans
+$z_j\lay{\ell}=\sum_{i'}W_{ji'}\lay{\ell}a_{i'}\lay{\ell-1}+b_j\lay{\ell}$, et $a\lay{\ell-1}$, calculé avant, n'en dépend
+pas : $\dpart{z_j\lay{\ell}}{W_{ji}\lay{\ell}}=a_i\lay{\ell-1}$. Donc
+$\dpart{\Lc}{W_{ji}\lay{\ell}}=\dpart{\Lc}{z_j\lay{\ell}}\cdot\dpart{z_j\lay{\ell}}{W_{ji}\lay{\ell}}
+=\delta_j\lay{\ell}\,a_i\lay{\ell-1}$, coefficient $(j,i)$ de la matrice $\delta\lay{\ell}(a\lay{\ell-1})\T$.
+
+\emph{\eqref{C2:bp4} Biais.} De même $b_j\lay{\ell}$ n'apparaît que dans $z_j\lay{\ell}$, avec
+$\dpart{z_j\lay{\ell}}{b_j\lay{\ell}}=1$, d'où $\dpart{\Lc}{b_j\lay{\ell}}=\delta_j\lay{\ell}$.
+\end{proof}
+
+\section*{4. Forme scalaire : celle qu'on utilise à la main}
+
+\begin{corollaire}[rétropropagation neurone par neurone ; annale 2025--2026, ex.~3]\label{C2:scalaire}
+Notons $w_{jk}\lay{\ell+1}$ le poids de la flèche qui va du neurone $j$ (couche $\ell$) vers le neurone $k$
+(couche $\ell+1$), i.e.\ $w_{jk}\lay{\ell+1}=W_{kj}\lay{\ell+1}$. Sous les hypothèses du Thm~\ref{C2:bp} :
+\[
+  \boxed{\;\delta_j\lay{\ell}=\Big(\sum_{k}\delta_k\lay{\ell+1}\,w_{jk}\lay{\ell+1}\Big)\,\sigma'\big(z_j\lay{\ell}\big)\;}
+  \qquad\qquad
+  \boxed{\;\dpart{\Lc}{w_{i\to j}}=\delta_j\cdot a_i\;}\qquad\dpart{\Lc}{b_j}=\delta_j .
+\]
+\begin{itemize}
+  \item \emph{Delta d'un neurone} $=$ (somme, sur les neurones $k$ qu'il alimente, de « delta de $k$ $\times$ poids de la
+  flèche $j\to k$ ») $\times$ (dérivée de \textbf{sa propre} activation en \textbf{son propre} $z$).
+  \item \emph{Gradient d'un poids} $=$ delta du neurone \textbf{d'arrivée} $\times$ activation du neurone \textbf{de départ}
+  (l'entrée $x_i$ pour la première couche).
+\end{itemize}
+\end{corollaire}
+
+\begin{proposition}[dérivées des activations, exprimées avec l'activation]\label{C2:derivees}
+Avec $a=\sigma(z)$ déjà calculé au passage avant :
+\begin{c2tab}
+\begin{tabular}{@{}lllll@{}}
+\toprule
+Activation & $\sigma(z)$ & $\sigma'(z)$ & avec $a=\sigma(z)$ & valeurs de $\sigma'$\\
+\midrule
+sigmoid & $1/(1+e^{-z})$ & $\sigma(z)\big(1-\sigma(z)\big)$ & $a(1-a)$ & $\left]0,\tfrac14\right]$, maximum en $z=0$\\
+tanh & $(e^{z}-e^{-z})/(e^{z}+e^{-z})$ & $1-\tanh^2(z)$ & $1-a^2$ & $\left]0,1\right]$, maximum en $z=0$\\
+ReLU & $\max(0,z)$ & $\1_{\{z>0\}}$ & $\1_{\{a>0\}}$ & $0$ ou $1$\\
+linéaire (identité) & $z$ & $1$ & $1$ & $1$\\
+\bottomrule
+\end{tabular}
+\end{c2tab}
+La ReLU n'est pas dérivable en $z=0$ : on prend par convention $\sigma'(0)=0$ (choix de l'annale, $\1_{\{z>0\}}$).
+\end{proposition}
+\begin{proof}
+\emph{Sigmoid.} $\sigma'(z)=\frac{e^{-z}}{(1+e^{-z})^2}=\frac1{1+e^{-z}}\cdot\frac{e^{-z}}{1+e^{-z}}=\sigma(z)\big(1-\sigma(z)\big)$,
+car $1-\sigma(z)=\frac{e^{-z}}{1+e^{-z}}$.
+\emph{Tanh.} $\tanh=\frac{\sinh}{\cosh}$, donc $\tanh'=\frac{\cosh^2-\sinh^2}{\cosh^2}=1-\tanh^2$.
+\emph{ReLU.} $\relu(z)=z$ pour $z>0$ (dérivée $1$), $\relu(z)=0$ pour $z<0$ (dérivée $0$), et $a>0\iff z>0$.
+\end{proof}
+
+\section*{5. Delta de la couche de sortie selon le couple (activation, perte)}
+
+\begin{proposition}[delta de sortie]\label{C2:sortie}
+Pour un neurone de sortie $\yhat=\sigma(z)$, $z=z\lay{L}$, \eqref{C2:bp1} s'écrit
+$\delta\lay{L}=\dpart{\Lc}{\yhat}\,\sigma'(z)$, d'où :
+\begin{c2tab}
+\begin{tabular}{@{}llll@{}}
+\toprule
+Perte $\Lc$ & Sortie & $\delta\lay{L}=\partial\Lc/\partial z\lay{L}$ & Source\\
+\midrule
+$\frac12(\yhat-y)^2$ (MSE) & linéaire & $\yhat-y$ & standard\\[1pt]
+$\frac12(\yhat-y)^2$ & sigmoid & $(\yhat-y)\,\yhat\,(1-\yhat)$ & standard ; cas du rattrapage\\[1pt]
+$\frac12(\yhat-y)^2$ & tanh & $(\yhat-y)\,(1-\yhat^2)$ & standard\\[1pt]
+$\frac12(\yhat-y)^2$ & ReLU & $(\yhat-y)\,\1_{\{z>0\}}$ & annale 2025--2026, ex.~3\\[1pt]
+$-y\ln\yhat-(1-y)\ln(1-\yhat)$ (\emph{binary cross-entropy}) & sigmoid & $\yhat-y$ & standard\\[1pt]
+$-\sum_ky_k\ln\yhat_k$ (\emph{cross-entropy}, $y$ one-hot) & softmax & $\yhat-y$ (vecteur) & standard (\ref{C2:softmax})\\
+\bottomrule
+\end{tabular}
+\end{c2tab}
+\end{proposition}
+\begin{proof}
+\emph{MSE.} $\dpart{\Lc}{\yhat}=\yhat-y$ (le $\tfrac12$ compense le $2$) ; on multiplie
+par $\sigma'(z)$ lue dans la Prop.~\ref{C2:derivees} : $1$ (linéaire), $\yhat(1-\yhat)$ (sigmoid), $1-\yhat^2$ (tanh),
+$\1_{\{z>0\}}$ (ReLU).
+\emph{Sigmoid + binary cross-entropy.}
+$\dpart{\Lc}{\yhat}=-\frac{y}{\yhat}+\frac{1-y}{1-\yhat}=\frac{\yhat-y}{\yhat(1-\yhat)}$, donc
+$\delta\lay{L}=\frac{\yhat-y}{\yhat(1-\yhat)}\cdot\yhat(1-\yhat)=\yhat-y$ : la dérivée de la sigmoid se simplifie.
+\end{proof}
+
+\begin{horscours}[softmax + cross-entropy, standard]\label{C2:softmax}
+La softmax $\yhat_k=e^{z_k}/\sum_me^{z_m}$ n'agit pas composante par composante : on somme sur toutes les sorties.
+Avec $\dpart{\yhat_k}{z_j}=\yhat_k(\1_{\{k=j\}}-\yhat_j)$ et $\sum_ky_k=1$ :
+$\delta_j\lay{L}=\sum_k\dpart{\Lc}{\yhat_k}\dpart{\yhat_k}{z_j}
+=-\sum_k\frac{y_k}{\yhat_k}\,\yhat_k\big(\1_{\{k=j\}}-\yhat_j\big)=\yhat_j-y_j$.
+\end{horscours}
+
+\begin{alerte}
+\begin{itemize}
+  \item \textbf{« Demonstrate » (annale 2025--2026, ex.~3).} Les formules à démontrer sont \eqref{C2:bp1} et le
+  Cor.~\ref{C2:scalaire}, avec $\sigma'$ lue dans la Prop.~\ref{C2:derivees} : poser $\Delta=\partial L/\partial z$,
+  refaire la preuve du Thm~\ref{C2:bp}, justifier la dérivée de l'activation.
+  \item \textbf{Indices des poids (même exercice).} Dans
+  $\Delta_j^{(2)}=\sum_k\Delta_k^{(3)}W_{jk}^{(3)}\,\big(1-(X_j^{(2)})^2\big)$, $W_{jk}^{(3)}$ est le poids de la
+  flèche $j\to k$, soit le coefficient $(k,j)$ de la matrice $W\lay{3}$ des slides. Le facteur $1-(X_j)^2$ multiplie
+  toute la somme (Cor.~\ref{C2:scalaire}).
+  % À VÉRIFIER : le rattrapage 05/2025 (ex. 1) ne donne ni la perte ni la définition du delta ; lecture retenue : L = 1/2 (yhat - y)^2.
+  \item \textbf{Perte non précisée (rattrapage 05/2025, ex.~1).} L'énoncé demande « \emph{the delta at the last neuron} »
+  sans donner la perte. Lecture retenue : $\Lc=\frac12(\yhat-y)^2$, comme dans l'annale 2025--2026 ; l'écrire sur la copie.
+\end{itemize}
+\end{alerte}
+
+\section*{6. Mise à jour des paramètres et algorithme complet}
+
+\begin{methode}[Méthode : rétropropagation à la main sur un exemple $(x,y)$]
+\begin{enumerate}
+  \item \textbf{Forward.} De l'entrée vers la sortie, pour chaque neurone : $z_j=\sum_iw_{i\to j}\,a_i\ (+\,b_j)$, puis
+  $a_j=\sigma(z_j)$. Noter $z$ \emph{et} $a$.
+  \item \textbf{Perte.} $\yhat=a\lay{L}$, puis $\Lc=\frac12(\yhat-y)^2$ (ou la perte de l'énoncé).
+  \item \textbf{Delta de sortie.} $\delta\lay{L}=\dpart{\Lc}{\yhat}\,\sigma'(z\lay{L})$ : tableau de la Prop.~\ref{C2:sortie}.
+  \item \textbf{Deltas cachés}, de la couche $L-1$ à la couche $1$ :
+  $\delta_j\lay{\ell}=\big(\sum_k\delta_k\lay{\ell+1}w_{jk}\lay{\ell+1}\big)\,\sigma'(z_j\lay{\ell})$, avec $\sigma'$ lue sur
+  l'activation (Prop.~\ref{C2:derivees}).
+  \item \textbf{Gradients.} Pour chaque flèche $i\to j$ : $\dpart{\Lc}{w_{i\to j}}=\delta_j\,a_i$ ; pour chaque biais :
+  $\dpart{\Lc}{b_j}=\delta_j$.
+  \item \textbf{Mise à jour} (slides CH3 p.~7), une fois \emph{tous} les gradients calculés avec les anciens poids :
+  $W\lay{\ell}\leftarrow W\lay{\ell}-\eta\,\nabla_{W\lay{\ell}}\Lc$,
+  $b\lay{\ell}\leftarrow b\lay{\ell}-\eta\,\nabla_{b\lay{\ell}}\Lc$, soit
+  $w_{i\to j}\leftarrow w_{i\to j}-\eta\,\delta_j\,a_i$ pour chaque flèche.
+\end{enumerate}
+Sur un mini-batch : étapes 1 à 5 pour chaque exemple, moyenne des gradients, puis une seule mise à jour.
+\textbf{Coût} (standard) : un passage avant $+$ un passage arrière, soit un produit matrice--vecteur par couche dans
+chaque sens, quel que soit le nombre de paramètres.
+\end{methode}
+
+\section*{7. Exemple chiffré complet}
+
+\begin{exemple}[réseau 2--2--1 sans biais, tout sigmoid]\label{C2:ex}
+Entrée $x=(1\,;\,2)$, cible $y=1$, perte $\Lc=\frac12(\yhat-y)^2$, $\eta=0{,}5$. Le schéma est rempli comme à l'examen :
+poids sur les flèches, activation dans le neurone, $\delta$ à côté.
+
+\begin{center}
+\begin{minipage}[c]{0.53\linewidth}\centering
+\begin{tikzpicture}[>=Stealth]
+  \node[c2ent] (x1) at (0,1.9) {$x_1=1$};
+  \node[c2ent] (x2) at (0,0) {$x_2=2$};
+  \node[c2neu] (h1) at (3.5,1.9) {$a=$\\$0{,}7311$};
+  \node[c2neu] (h2) at (3.5,0) {$a=$\\$0{,}4502$};
+  \node[c2neu] (s) at (6.9,0.95) {$\yhat=$\\$0{,}6562$};
+  \draw[->] (x1) -- node[c2poi,above=1pt] {$w_1=0{,}4$} (h1);
+  \draw[->] (x1) -- node[c2poi,pos=0.24] {$w_2=-0{,}6$} (h2);
+  \draw[->] (x2) -- node[c2poi,pos=0.24] {$w_3=0{,}3$} (h1);
+  \draw[->] (x2) -- node[c2poi,below=1pt] {$w_4=0{,}2$} (h2);
+  \draw[->] (h1) -- node[c2poi,above=1pt,sloped] {$w_5=1{,}5$} (s);
+  \draw[->] (h2) -- node[c2poi,below=1pt,sloped] {$w_6=-1$} (s);
+  \node[c2del,above=2pt of h1] {$\delta=-0{,}02287$};
+  \node[c2del,below=2pt of h2] {$\delta=0{,}01920$};
+  \node[c2del,above=2pt of s] {$\delta=-0{,}07756$};
+  \node[c2del,below=2pt of s,draw=black,fill=gray!8] {$\Lc=0{,}05910$};
+\end{tikzpicture}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.46\linewidth}\centering\small\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+neurone & $z$ & $a=\sigma(z)$ & $a(1-a)$ & $\delta$\\
+\midrule
+caché 1 & $1$ & $0{,}7311$ & $0{,}1966$ & $-0{,}02287$\\
+caché 2 & $-0{,}2$ & $0{,}4502$ & $0{,}2475$ & $0{,}01920$\\
+sortie & $0{,}6464$ & $0{,}6562$ & $0{,}2256$ & $-0{,}07756$\\
+\bottomrule
+\end{tabular}
+\end{minipage}
+\end{center}
+
+\textbf{Forward.}
+$z_1\lay{1}=w_1x_1+w_3x_2=0{,}4+0{,}6=1$ et $z_2\lay{1}=w_2x_1+w_4x_2=-0{,}6+0{,}4=-0{,}2$, d'où
+$a_1\lay{1}=\sigma(1)=0{,}7311$ et $a_2\lay{1}=\sigma(-0{,}2)=0{,}4502$.
+Puis $z\lay{2}=w_5a_1\lay{1}+w_6a_2\lay{1}=1{,}0966-0{,}4502=0{,}6464$, $\yhat=\sigma(0{,}6464)=0{,}6562$ et
+$\Lc=\frac12(0{,}6562-1)^2=0{,}05910$.
+
+\textbf{Backward.} Sortie (MSE + sigmoid, Prop.~\ref{C2:sortie}), puis couche cachée (Cor.~\ref{C2:scalaire} ; chaque
+neurone caché n'alimente que la sortie, la somme a un seul terme) :
+\begin{align*}
+  \delta\lay{2}&=(\yhat-y)\,\yhat(1-\yhat)=(-0{,}3438)(0{,}2256)=-0{,}07756,\\
+  \delta_1\lay{1}&=\delta\lay{2}\,w_5\;a_1\lay{1}(1-a_1\lay{1})=(-0{,}07756)(1{,}5)(0{,}1966)=-0{,}02287,\\
+  \delta_2\lay{1}&=\delta\lay{2}\,w_6\;a_2\lay{1}(1-a_2\lay{1})=(-0{,}07756)(-1)(0{,}2475)=0{,}01920.
+\end{align*}
+\textbf{Gradients} (delta d'arrivée $\times$ activation de départ) et \textbf{mise à jour} $w\leftarrow w-0{,}5\,\dpart{\Lc}{w}$ :
+\begin{c2tab}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+ & $w_1$ & $w_2$ & $w_3$ & $w_4$ & $w_5$ & $w_6$\\
+\midrule
+formule & $\delta_1\lay{1}x_1$ & $\delta_2\lay{1}x_1$ & $\delta_1\lay{1}x_2$ & $\delta_2\lay{1}x_2$ & $\delta\lay{2}a_1\lay{1}$ & $\delta\lay{2}a_2\lay{1}$\\
+$\partial\Lc/\partial w$ & $-0{,}02287$ & $0{,}01920$ & $-0{,}04575$ & $0{,}03840$ & $-0{,}05670$ & $-0{,}03492$\\
+ancien poids & $0{,}4$ & $-0{,}6$ & $0{,}3$ & $0{,}2$ & $1{,}5$ & $-1$\\
+nouveau poids & $0{,}4114$ & $-0{,}6096$ & $0{,}3229$ & $0{,}1808$ & $1{,}528$ & $-0{,}9825$\\
+\bottomrule
+\end{tabular}
+\end{c2tab}
+\textbf{Contrôle.} Avec les nouveaux poids, $\yhat=0{,}6690$ et $\Lc=0{,}05479<0{,}05910$ : la perte a baissé.
+(Calculs sans arrondi intermédiaire : pour $w_3$, $2\times(-0{,}02287)$ donnerait $-0{,}04574$.)
+
+\textbf{Somme à deux termes.} S'il y avait une couche de plus à gauche, son neurone 1 recevrait
+$\sum_k\delta_k\lay{1}w_{1k}\lay{1}=\delta_1\lay{1}w_1+\delta_2\lay{1}w_2=(-0{,}02287)(0{,}4)+(0{,}01920)(-0{,}6)=-0{,}02067$,
+à multiplier par la dérivée de sa propre activation : on suit les deux flèches \emph{sortantes} du neurone.
+\end{exemple}
+
+\section*{8. Ce que la rétropropagation explique}
+
+\begin{horscours}[\emph{vanishing} et \emph{exploding gradient}, standard]\label{C2:vanishing}
+Par \eqref{C2:bp2}, $\delta\lay{\ell}$ est un \textbf{produit de $L-\ell$ facteurs} « poids $\times\ \sigma'$ » ;
+avec un neurone par couche, $\delta\lay{1}=\delta\lay{L}\prod_{m=1}^{L-1}w\lay{m+1}\sigma'\big(z\lay{m}\big)$.
+\begin{itemize}
+  \item \emph{Vanishing gradient} (gradient évanescent). Sigmoid : $\sigma'\le\frac14$, donc avec des poids de module
+  $\le1$, $|\delta\lay{1}|\le4^{-(L-1)}|\delta\lay{L}|$ (facteur $\le\frac1{1024}$ pour $L=6$). Neurone saturé ($|z|$ grand) :
+  encore pire, $\sigma'(5)\approx0{,}0066$, $\tanh'(3)\approx0{,}0099$. Les premières couches n'apprennent presque plus.
+  La ReLU a $\sigma'=1$ sur les neurones actifs, sans atténuation (annale 2025--2026, QCM 4).
+  \item \emph{Exploding gradient} (gradient explosif). Facteurs de module $>1$ (grands poids) : le produit croît
+  géométriquement avec la profondeur, les mises à jour deviennent énormes, la perte diverge.
+\end{itemize}
+\end{horscours}
+
+\begin{remarque}[neurone ReLU « mort » ; annale 2025--2026, ex.~3]\label{C2:relu-mort}
+Si un neurone ReLU a $z_j\le0$, alors $a_j=0$ et $\sigma'(z_j)=0$, donc $\delta_j=0$ quoi qu'il arrive de la couche suivante :
+ses poids entrants ont un gradient nul ($\delta_j\,a_i=0$) et il ne transmet rien vers l'arrière.
+Si c'est \textbf{le neurone de sortie}, tous les deltas du réseau sont nuls : aucun poids n'est mis à jour alors que la
+perte n'est pas nulle. C'est exactement ce qui se produit dans l'annale 2025--2026 (sortie ReLU) : tout dépend du signe
+de $z\lay{3}$.
+\end{remarque}
+
+\begin{piege}
+\begin{itemize}
+  \item \textbf{Dériver par rapport à $a$ au lieu de $z$} : $\partial\Lc/\partial\yhat$ n'est le delta que si $\sigma'=1$ (sortie linéaire).
+  \item \textbf{Oublier $\sigma'(z_j)$ de la couche courante}, ou prendre la dérivée d'une autre activation.
+  \item \textbf{Mauvais poids, mauvais sens} : pour $\delta_j\lay{\ell}$, les flèches qui \emph{sortent} du neurone $j$ ;
+  pour $\partial\Lc/\partial w$, delta à l'arrivée et activation au départ ; toujours les \emph{anciens} poids.
+  \item \textbf{Oublier la transposée} dans $(W\lay{\ell+1})\T\delta\lay{\ell+1}$ : vérifier les dimensions.
+  \item \textbf{Signe} : c'est $\yhat-y$ (prédiction moins cible), avec $w\leftarrow w-\eta\,\partial\Lc/\partial w$.
+  \item \textbf{ReLU} : la dérivée se teste sur $z$ et vaut $0$ pour $z\le0$ (y compris en $z=0$).
+  \item \textbf{Facteur $\frac12$} : avec $\Lc=(\yhat-y)^2$, tous les deltas sont multipliés par $2$ ; relire la perte.
+  \item \textbf{Arrondir trop tôt} : les deltas sont de petits nombres ; garder 4 chiffres significatifs.
+  \item \textbf{Flèches croisées} : contrôler sa lecture du schéma avec une valeur déjà remplie.
+\end{itemize}
+\end{piege}
+
+\begin{liens}
+\begin{itemize}
+  \item \textbf{C1} : neurone, activations, pertes, \emph{forward pass} ; le couple (sortie, perte) fixe le delta de sortie.
+  \item \textbf{C3} : la rétropropagation fournit $\nabla_\theta\Lc$ ; SGD, momentum et Adam ne diffèrent que par l'usage
+  qu'ils en font ; une pénalité sur les poids ajoute sa propre dérivée à \eqref{C2:bp3}.
+  \item \textbf{C4} : même algorithme dans un CNN ; le gradient d'un poids de filtre est la somme sur ses positions (standard).
+\end{itemize}
+\end{liens}
+
+\end{document}
